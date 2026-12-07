@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rotor Clash</title>
+  <style>
+    /*
+      VOICE: шумная аркада на двоих, вечер в пустыне.
+      IDEA: игровой автомат — тёмный корпус, в нём светится экран.
+      PICTURE: само игровое поле на весь экран.
+      COLOUR and TYPE: глубокий индиго корпуса, тёплый закат на экране; Russo One + Exo 2.
+      LAYOUT: экран 16:9 по центру, вписан в окно без полос прокрутки.
+    */
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%; overflow: hidden;
+      background: radial-gradient(ellipse at 50% 40%, #232842 0%, #10131f 70%);
+      font: 16px/1.5 "Exo 2", "Segoe UI", Arial, sans-serif; color: #fff4e6;
+    }
+    #game { position: fixed; inset: 0; }
+    #game canvas { border-radius: 10px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55); }
+    #loading {
+      position: fixed; inset: 0; display: grid; place-items: center;
+      font-size: 20px; letter-spacing: 0.02em; color: #ffe7c9;
+    }
+  </style>
+</head>
+<body>
+  <div id="loading">Заводим винты…</div>
+  <div id="game"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

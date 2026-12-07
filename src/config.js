@@ -1,0 +1,77 @@
+export const W = 1280;
+export const H = 720;
+export const GROUND_Y = 664;
+export const CEILING_Y = 58;
+
+// rectangles that choppers, bullets and rockets crash into
+export const SOLIDS = [
+  { x: 0, y: GROUND_Y, w: W, h: H - GROUND_Y, kind: 'ground' },
+  { x: 40, y: 654, w: 140, h: 10, kind: 'pad' },
+  { x: 1100, y: 654, w: 140, h: 10, kind: 'pad' },
+  { x: 600, y: 380, w: 80, h: 180, kind: 'spire' },
+  { x: 575, y: 560, w: 130, h: 104, kind: 'spire' },
+  { x: 300, y: 600, w: 140, h: 64, kind: 'bunker' },
+  { x: 840, y: 600, w: 140, h: 64, kind: 'bunker' },
+];
+
+export const PADS = SOLIDS.filter(( s ) => s.kind === 'pad' );
+
+export const SPAWN_Y = 654 - 18 - 1;
+
+export const PLAYERS = [
+  {
+    id: 0, name: 'Игрок 1', tex: 'heli-0', spawnX: 110, facing: 1,
+    color: 0xff7a3d, css: '#ff8a4c', light: '#ffc08a', dark: '#a8401c',
+  },
+  {
+    id: 1, name: 'Игрок 2', tex: 'heli-1', spawnX: 1170, facing: -1,
+    color: 0x3fd6a8, css: '#46dcb0', light: '#9ff3d9', dark: '#157a60',
+  },
+];
+
+// physical key codes (KeyboardEvent.code), independent of the keyboard layout
+export const KEYS = [
+  {
+    up: [ 'KeyW' ], down: [ 'KeyS' ], left: [ 'KeyA' ], right: [ 'KeyD' ],
+    gun: [ 'KeyF', 'Space' ], rocket: [ 'KeyG', 'KeyQ' ],
+  },
+  {
+    up: [ 'ArrowUp' ], down: [ 'ArrowDown' ], left: [ 'ArrowLeft' ], right: [ 'ArrowRight' ],
+    gun: [ 'KeyK', 'Numpad0', 'Enter' ], rocket: [ 'KeyL', 'Numpad1' ],
+  },
+];
+
+export const TUNE = {
+  hp: 100,
+  maxV: 280,           // speed cap on each axis, px/s
+  thrust: 304,         // acceleration from the controls, px/s²
+  gravity: 155,        // pull down unless climbing, px/s²
+  sink: 45,            // slow settle between rounds
+  tilt: 0.26,          // hull tilt at full throttle, rad
+  crashSpeed: 140,     // slower impacts are harmless, at maxV they are fatal
+  ramDamage: 6,        // chopper-to-chopper ram
+
+  gun: {
+    interval: 0.085, speed: 280, damage: 34, life: 6,
+  },
+
+  fuel: {
+    tank: 120,         // seconds of flight on a full tank
+    refill: 0.5,       // seconds to fill up on a pad
+  },
+
+  rocket: {
+    damage: 100, splash: 85, splashDamage: 22, selfFactor: 0.5,
+    speed0: 280, speedMax: 820, accel: 1500,
+    cooldown: 0.6, start: 2, max: 4,
+    regen: 8,          // seconds per rocket
+    regenCap: 2,       // regenerates only up to this count
+  },
+
+  crate: {
+    first: 7, every: [ 9, 13 ], maxOnField: 2, life: 14, fallSpeed: 70,
+    repair: 30, rockets: 2,
+  },
+};
+
+export const WINS_OPTIONS = [ 3, 5, 7 ];

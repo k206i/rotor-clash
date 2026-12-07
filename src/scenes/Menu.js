@@ -1,0 +1,218 @@
+import Phaser from 'phaser';
+import { W, PLAYERS, WINS_OPTIONS } from '../config.js';
+import { makeChopperView } from '../objects/Chopper.js';
+import { onKey, pollPads, padCount } from '../input.js';
+import { sfx } from '../sfx.js';
+import { addBackdrop, text, FONT_UI } from './common.js';
+
+const MODES = [
+  { id: 'pvp', label: 'Два игрока' },
+  { id: 'bot', label: 'Против компьютера' },
+];
+
+export class MenuScene extends Phaser.Scene {
+  constructor() {
+    super( 'Menu' );
+  }
+
+  create() {
+    this.modeIdx = this.registry.get( 'modeIdx' ) ?? 0;
+    this.winsIdx = this.registry.get( 'winsIdx' ) ?? 0;
+    this.updateClouds = addBackdrop( this );
+
+    const shade = this.add.graphics().setDepth( 20 );
+    shade.fillGradientStyle( 0x0c0e18, 0x0c0e18, 0x0c0e18, 0x0c0e18, 0.15, 0.15, 0.7, 0.7 );
+    shade.fillRect( 0, 0, W, 720 );
+
+    this.views = PLAYERS.map(( p, i ) => {
+      const v = makeChopperView( this, p ).setDepth( 30 ).setScale( 1.6 );
+      v.scaleX = 1.6 * p.facing;
+      v.baseX = i ? 1080 : 200;
+      v.baseY = 150;
+      v.setPosition( v.baseX, v.baseY ).setRotation( 0.08 * p.facing );
+      return v;
+    });
+
+    text( this, W / 2, 104, 'ROTOR CLASH', 92, { title: true, origin: [ 0.5, 0.5 ], depth: 40, strokeThickness: 10 });
+    text( this, W / 2, 170, 'дуэль вертолётов на одной клавиатуре', 24, { origin: [ 0.5, 0.5 ], depth: 40, color: '#ffe7c9' });
+
+    this.buttons = MODES.map(( m, i ) => this.makeButton( W / 2, 238 + i * 66, m.label, () => {
+      this.modeIdx = i;
+      this.start();
+    }));
+
+    this.winsText = text( this, W / 2, 366, '', 22, { origin: [ 0.5, 0.5 ], depth: 40, bold: true });
+    this.winsText.setInteractive({ useHandCursor: true }).on( 'pointerdown', () => this.changeWins( 1 ));
+
+    this.drawControls();
+
+    this.hint = text( this, W / 2, 652, 'Enter или Пробел — в бой', 24, { origin: [ 0.5, 0.5 ], depth: 40, color: '#ffe08a', bold: true });
+    this.tweens.add({ targets: this.hint, alpha: 0.5, duration: 700, yoyo: true, repeat: -1 });
+    this.footer = text( this, W / 2, 692, '', 15, { origin: [ 0.5, 0.5 ], depth: 40, color: '#d8d0e4' });
+
+    this.refresh();
+    this.offKey = onKey(( code, e ) => this.onKey( code, e ));
+    this.events.once( 'shutdown', () => this.offKey());
+  }
+
+  makeButton( x, y, label, onClick ) {
+    const g = this.add.graphics().setDepth( 39 );
+    const t = text( this, x, y, label, 26, { title: true, origin: [ 0.5, 0.5 ], depth: 40, strokeThickness: 0, shadow: false });
+    const zone = this.add.zone( x, y, 400, 54 ).setInteractive({ useHandCursor: true }).setDepth( 41 );
+    zone.on( 'pointerover', () => {
+      const i = this.buttons.findIndex(( b ) => b.zone === zone );
+      if ( i !== this.modeIdx ) {
+        this.modeIdx = i;
+        sfx.click();
+        this.refresh();
+      }
+    });
+    zone.on( 'pointerdown', onClick );
+    return { g, t, zone, x, y };
+  }
+
+  drawControls() {
+    const g = this.add.graphics().setDepth( 38 );
+    g.fillStyle( 0x0c0e18, 0.62 );
+    g.fillRoundedRect( 190, 400, 900, 214, 16 );
+    g.lineStyle( 1, 0xffffff, 0.12 );
+    g.strokeRoundedRect( 190, 400, 900, 214, 16 );
+    g.lineStyle( 1, 0xffffff, 0.1 );
+    g.lineBetween( W / 2, 418, W / 2, 560 );
+
+    const cols = [
+      { p: PLAYERS[ 0 ], x: 230, fly: [ 'W', 'A', 'S', 'D' ], gun: 'F', rocket: 'G', alt: 'запасные: Пробел и Q' },
+      { p: PLAYERS[ 1 ], x: 680, fly: [ '↑', '←', '↓', '→' ], gun: 'K', rocket: 'L', alt: 'запасные: Num0 / Enter и Num1' },
+    ];
+    this.p2Title = null;
+    cols.forEach(( c, i ) => {
+      const title = text( this, c.x, 420, c.p.name, 22, { title: true, color: c.p.css, depth: 40, strokeThickness: 0 });
+      if ( i === 1 ) this.p2Title = title;
+      let x = c.x;
+      c.fly.forEach(( k ) => { x += this.keycap( g, x, 462, k ) + 6; });
+      text( this, x + 8, 479, 'полёт', 19, { origin: [ 0, 0.5 ], depth: 40, color: '#e8e2f0' });
+      x = c.x;
+      x += this.keycap( g, x, 508, c.gun ) + 10;
+      x = text( this, x, 525, 'пулемёт', 19, { origin: [ 0, 0.5 ], depth: 40, color: '#e8e2f0' }).getRightCenter().x + 26;
+      x += this.keycap( g, x, 508, c.rocket ) + 10;
+      text( this, x, 525, 'ракета', 19, { origin: [ 0, 0.5 ], depth: 40, color: '#e8e2f0' });
+      text( this, c.x, 552, c.alt, 15, { origin: [ 0, 0.5 ], depth: 40, color: '#a9a2b8' });
+    });
+    this.tip = text( this, W / 2, 590, '', 16, { origin: [ 0.5, 0.5 ], depth: 40, color: '#ffd9b0' });
+  }
+
+  keycap( g, x, y, label ) {
+    const w = 36;
+    g.fillStyle( 0x07080e, 0.9 );
+    g.fillRoundedRect( x, y + 3, w, 34, 7 );
+    g.fillStyle( 0xf3ede2, 1 );
+    g.fillRoundedRect( x, y, w, 32, 7 );
+    g.fillStyle( 0xffffff, 1 );
+    g.fillRoundedRect( x + 3, y + 2, w - 6, 22, 5 );
+    this.add.text( x + w / 2, y + 14, label, {
+      fontFamily: FONT_UI, fontSize: '19px', fontStyle: '700', color: '#1c1d2b',
+    }).setOrigin( 0.5 ).setDepth( 40 ).setResolution( 2 );
+    return w;
+  }
+
+  refresh() {
+    this.buttons.forEach(( b, i ) => {
+      const on = i === this.modeIdx;
+      b.g.clear();
+      if ( on ) {
+        b.g.fillStyle( 0xffd27a, 1 );
+        b.g.fillRoundedRect( b.x - 200, b.y - 27, 400, 54, 12 );
+        b.g.fillStyle( 0xffffff, 0.35 );
+        b.g.fillRoundedRect( b.x - 196, b.y - 24, 392, 20, 9 );
+
+      } else {
+        b.g.fillStyle( 0x0c0e18, 0.55 );
+        b.g.fillRoundedRect( b.x - 200, b.y - 27, 400, 54, 12 );
+        b.g.lineStyle( 2, 0xffffff, 0.25 );
+        b.g.strokeRoundedRect( b.x - 200, b.y - 27, 400, 54, 12 );
+      }
+
+      b.t.setColor( on ? '#1c1d2b' : '#fff4e6' );
+    });
+
+    this.winsText.setText( `◀   до ${ WINS_OPTIONS[ this.winsIdx ] } побед   ▶` );
+    const bot = MODES[ this.modeIdx ].id === 'bot';
+    this.p2Title.setText( bot ? 'Компьютер' : PLAYERS[ 1 ].name );
+    this.tip.setText( bot
+      ? 'Против компьютера можно играть любым набором клавиш: WASD или стрелками.'
+      : 'Сбивают три пули или одна ракета. Заправка на площадках. Ракеты копятся сами до двух.' );
+    const pads = padCount();
+    const touchOnly = window.matchMedia?.( '(hover: none) and (pointer: coarse)' ).matches && !pads;
+    this.footer.setText( touchOnly
+      ? 'Для игры нужна клавиатура или геймпад'
+      : `Esc — пауза   ·   M — звук ${ sfx.muted ? 'выкл' : 'вкл' }   ·   `
+        + ( pads ? `геймпадов подключено: ${ pads }` : 'геймпады подключаются сами' ));
+    this.hint.setText( document.hasFocus() ? 'Enter или Пробел — в бой' : 'Щёлкните по игре, чтобы включить клавиатуру' );
+  }
+
+  changeWins( d ) {
+    this.winsIdx = ( this.winsIdx + d + WINS_OPTIONS.length ) % WINS_OPTIONS.length;
+    sfx.click();
+    this.refresh();
+  }
+
+  onKey( code, e ) {
+    if ( e.repeat && !code.startsWith( 'Arrow' )) {
+      return;
+    }
+
+    if ([ 'ArrowUp', 'KeyW', 'PadUp' ].includes( code )) {
+      this.modeIdx = 0;
+
+    } else if ([ 'ArrowDown', 'KeyS', 'PadDown' ].includes( code )) {
+      this.modeIdx = 1;
+
+    } else if ([ 'ArrowLeft', 'KeyA', 'PadLeft' ].includes( code )) {
+      return this.changeWins( -1 );
+
+    } else if ([ 'ArrowRight', 'KeyD', 'PadRight' ].includes( code )) {
+      return this.changeWins( 1 );
+
+    } else if ( code === 'Digit1' ) {
+      this.modeIdx = 0;
+
+    } else if ( code === 'Digit2' ) {
+      this.modeIdx = 1;
+
+    } else if ( code === 'KeyM' ) {
+      sfx.toggleMute();
+
+    } else if ([ 'Enter', 'Space', 'KeyF', 'KeyK', 'PadA', 'PadStart', 'NumpadEnter' ].includes( code )) {
+      return this.start();
+
+    } else {
+      return;
+    }
+
+    sfx.click();
+    this.refresh();
+  }
+
+  start() {
+    this.registry.set( 'modeIdx', this.modeIdx );
+    this.registry.set( 'winsIdx', this.winsIdx );
+    sfx.beep( true );
+    this.scene.start( 'Game', { mode: MODES[ this.modeIdx ].id, wins: WINS_OPTIONS[ this.winsIdx ] });
+  }
+
+  update( time, delta ) {
+    pollPads( time );
+    const dt = delta / 1000;
+    this.updateClouds( dt );
+    this.views.forEach(( v, i ) => {
+      v.spin( dt, 1 );
+      v.y = v.baseY + Math.sin( time / 600 + i * 2 ) * 8;
+      v.x = v.baseX + Math.sin( time / 1300 + i ) * 14;
+    });
+
+    if ( Math.floor( time / 1000 ) !== this.lastPadCheck ) {
+      this.lastPadCheck = Math.floor( time / 1000 );
+      this.refresh();
+    }
+  }
+}
