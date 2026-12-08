@@ -18,6 +18,7 @@ const game = new Phaser.Game({
   height: H,
   backgroundColor: '#10131f',
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+  dom: { createContainer: true },
   // physics steps with the frame, smooth on 144 Hz monitors
   physics: { default: 'arcade', arcade: { gravity: { x: 0, y: 0 }, fixedStep: false, debug: false } },
   input: { keyboard: false, gamepad: false },

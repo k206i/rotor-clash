@@ -6,9 +6,9 @@ import { sfx, VOICES, makePhrase } from '../sfx.js';
 import { addBackdrop, text, FONT_UI } from './common.js';
 
 const MODES = [
-  { id: 'pvp', label: 'Два игрока' },
-  { id: 'bot', label: 'Против компьютера' },
   { id: 'online', label: 'Игра по сети' },
+  { id: 'bot', label: 'Против компьютера' },
+  { id: 'pvp', label: 'Два игрока' },
 ];
 const GRAWLIX = '#@!%&$*?';
 
@@ -35,7 +35,6 @@ export class MenuScene extends Phaser.Scene {
       return v;
     });
     this.bubbles = [ null, null ];
-    this.makeVoicePicker();
 
     text( this, W / 2, 104, 'ROTOR CLASH', 92, { title: true, origin: [ 0.5, 0.5 ], depth: 40, strokeThickness: 10 });
     text( this, W / 2, 170, 'дуэль вертолётов на одной клавиатуре', 24, { origin: [ 0.5, 0.5 ], depth: 40, color: '#ffe7c9' });
@@ -78,36 +77,45 @@ export class MenuScene extends Phaser.Scene {
   drawControls() {
     const g = this.add.graphics().setDepth( 38 );
     g.fillStyle( 0x0c0e18, 0.62 );
-    g.fillRoundedRect( 190, 400, 900, 214, 16 );
+    g.fillRoundedRect( 190, 400, 900, 226, 16 );
     g.lineStyle( 1, 0xffffff, 0.12 );
-    g.strokeRoundedRect( 190, 400, 900, 214, 16 );
-    g.lineStyle( 1, 0xffffff, 0.1 );
-    g.lineBetween( W / 2, 418, W / 2, 560 );
+    g.strokeRoundedRect( 190, 400, 900, 226, 16 );
 
-    const cols = [
-      { p: PLAYERS[ 0 ], x: 230, fly: [ 'W', 'A', 'S', 'D' ], gun: 'F', rocket: 'G', taunt: 'R', alt: 'запасные: Пробел и Q' },
-      { p: PLAYERS[ 1 ], x: 680, fly: [ '↑', '←', '↓', '→' ], gun: 'K', rocket: 'L', taunt: 'J', alt: 'запасные: Num0 / Enter и Num1' },
-    ];
-    this.p2Title = null;
-    cols.forEach(( c, i ) => {
-      const title = text( this, c.x, 420, c.p.name, 22, { title: true, color: c.p.css, depth: 40, strokeThickness: 0 });
-      if ( i === 1 ) this.p2Title = title;
-      let x = c.x;
-      c.fly.forEach(( k ) => { x += this.keycap( g, x, 462, k ) + 6; });
-      x = text( this, x + 8, 479, 'полёт', 19, { origin: [ 0, 0.5 ], depth: 40, color: '#e8e2f0' }).getRightCenter().x + 26;
-      x += this.keycap( g, x, 462, c.taunt ) + 10;
-      text( this, x, 479, 'насмешка', 19, { origin: [ 0, 0.5 ], depth: 40, color: '#e8e2f0' });
-      x = c.x;
-      x += this.keycap( g, x, 508, c.gun ) + 10;
-      x = text( this, x, 525, 'пулемёт', 19, { origin: [ 0, 0.5 ], depth: 40, color: '#e8e2f0' }).getRightCenter().x + 26;
-      x += this.keycap( g, x, 508, c.rocket ) + 10;
-      text( this, x, 525, 'ракета', 19, { origin: [ 0, 0.5 ], depth: 40, color: '#e8e2f0' });
-      text( this, c.x, 552, c.alt, 15, { origin: [ 0, 0.5 ], depth: 40, color: '#a9a2b8' });
-    });
-    this.tip = text( this, W / 2, 590, '', 16, { origin: [ 0.5, 0.5 ], depth: 40, color: '#ffd9b0' });
+    const arrows = [ '↑', '←', '↓', '→' ];
+    this.solo = this.add.container().setDepth( 40 );
+    this.drawKeys( this.solo, { who: 0, title: 'Управление', color: '#fff4e6', x: 450, fly: arrows, gun: 'F', rocket: 'G', taunt: 'R' });
+
+    this.duo = this.add.container().setDepth( 40 );
+    this.duo.add( this.add.graphics().lineStyle( 1, 0xffffff, 0.1 ).lineBetween( W / 2, 416, W / 2, 590 ));
+    [
+      { who: 0, title: PLAYERS[ 0 ].name, color: PLAYERS[ 0 ].css, x: 230, fly: [ 'W', 'A', 'S', 'D' ], gun: 'F', rocket: 'G', taunt: 'R', alt: 'запасные: Пробел и Q' },
+      { who: 1, title: PLAYERS[ 1 ].name, color: PLAYERS[ 1 ].css, x: 680, fly: arrows, gun: 'K', rocket: 'L', taunt: 'J', alt: 'запасные: Num0 / Enter и Num1' },
+    ].forEach(( c ) => this.drawKeys( this.duo, c ));
+    this.tip = text( this, W / 2, 606, '', 16, { origin: [ 0.5, 0.5 ], depth: 40, color: '#ffd9b0' });
   }
 
-  keycap( g, x, y, label ) {
+  drawKeys( box, c ) {
+    const g = this.add.graphics();
+    const label = ( x, y, s, size = 19, color = '#e8e2f0' ) => {
+      const t = text( this, x, y, s, size, { origin: [ 0, 0.5 ], color });
+      box.add( t );
+      return t.getRightCenter().x;
+    };
+    box.add([ g, text( this, c.x, 410, c.title, 22, { title: true, color: c.color, strokeThickness: 0 }) ]);
+    let x = c.x;
+    c.fly.forEach(( k ) => { x += this.keycap( box, g, x, 448, k ) + 6; });
+    label( x + 8, 465, 'полёт' );
+    x = c.x + this.keycap( box, g, c.x, 490, c.gun ) + 10;
+    x = label( x, 507, 'пулемёт' ) + 26;
+    x += this.keycap( box, g, x, 490, c.rocket ) + 10;
+    label( x, 507, 'ракета' );
+    x = c.x + this.keycap( box, g, c.x, 532, c.taunt ) + 10;
+    x = label( x, 549, 'насмешка' ) + 18;
+    box.add( this.add.dom( x, 549, this.makeVoicePicker( c.who )).setOrigin( 0, 0.5 ));
+    c.alt && label( c.x, 582, c.alt, 15, '#a9a2b8' );
+  }
+
+  keycap( box, g, x, y, label ) {
     const w = 36;
     g.fillStyle( 0x07080e, 0.9 );
     g.fillRoundedRect( x, y + 3, w, 34, 7 );
@@ -115,9 +123,9 @@ export class MenuScene extends Phaser.Scene {
     g.fillRoundedRect( x, y, w, 32, 7 );
     g.fillStyle( 0xffffff, 1 );
     g.fillRoundedRect( x + 3, y + 2, w - 6, 22, 5 );
-    this.add.text( x + w / 2, y + 14, label, {
+    box.add( this.add.text( x + w / 2, y + 14, label, {
       fontFamily: FONT_UI, fontSize: '19px', fontStyle: '700', color: '#1c1d2b',
-    }).setOrigin( 0.5 ).setDepth( 40 ).setResolution( 2 );
+    }).setOrigin( 0.5 ).setResolution( 2 ));
     return w;
   }
 
@@ -143,7 +151,9 @@ export class MenuScene extends Phaser.Scene {
 
     this.winsText.setText( `◀   до ${ WINS_OPTIONS[ this.winsIdx ] } побед   ▶` );
     const mode = MODES[ this.modeIdx ].id;
-    this.p2Title.setText( mode === 'bot' ? 'Компьютер' : PLAYERS[ 1 ].name );
+    const isDuo = mode === 'pvp';
+    this.duo.setVisible( isDuo );
+    this.solo.setVisible( !isDuo );
     this.tip.setText({
       bot: 'Против компьютера можно играть любым набором клавиш: WASD или стрелками.',
       online: 'Один создаёт игру и называет код, второй подключается. Управление: WASD или стрелки.',
@@ -217,20 +227,22 @@ export class MenuScene extends Phaser.Scene {
   }
 
   // temporary: a plain page dropdown to try the taunt voices one by one
-  makeVoicePicker() {
+  makeVoicePicker( who ) {
     const select = document.createElement( 'select' );
-    select.style.cssText = 'position: fixed; top: 10px; left: 10px; z-index: 10; padding: 4px 8px; '
-      + 'font: 600 14px "Exo 2", sans-serif; color: #fff4e6; background: #161a2b; border: 1px solid #ffd27a; border-radius: 6px;';
+    select.name = `tauntVoice${ who }`;
+    select.style.cssText = 'padding: 4px 8px; '
+      + 'font: 600 16px "Exo 2", sans-serif; color: #fff4e6; background: #161a2b; border: 1px solid #ffd27a; border-radius: 6px;';
     select.add( new Option( 'Голос: случайный', -1 ));
     VOICES.forEach(( v, i ) => select.add( new Option( `Голос: ${ v.name }`, i )));
-    select.value = this.registry.get( 'tauntVoice' ) ?? -1;
+    select.value = this.registry.get( select.name ) ?? -1;
     select.addEventListener( 'change', () => {
-      this.registry.set( 'tauntVoice', Number( select.value ));
+      this.registry.set( select.name, Number( select.value ));
+      // player 1 has a picker in both panels
+      document.getElementsByName( select.name ).forEach(( s ) => { s.value = select.value; });
       // give the keys back to the menu
       select.blur();
     });
-    document.body.append( select );
-    this.events.once( 'shutdown', () => select.remove());
+    return select;
   }
 
   // prototype: the voice name is shown to pick the voices worth keeping
@@ -239,7 +251,7 @@ export class MenuScene extends Phaser.Scene {
       return;
     }
 
-    const voice = VOICES[ this.registry.get( 'tauntVoice' )] || Phaser.Utils.Array.GetRandom( VOICES );
+    const voice = VOICES[ this.registry.get( `tauntVoice${ i }` )] || Phaser.Utils.Array.GetRandom( VOICES );
     const phrase = makePhrase( voice );
     const duration = sfx.taunt( phrase, voice, i ? 0.6 : -0.6 );
     const swear = phrase.map(( word ) => word.map(() => Phaser.Utils.Array.GetRandom([ ...GRAWLIX ])).join( '' )).join( ' ' );
