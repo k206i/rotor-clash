@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
-import { W, PLAYERS, WINS_OPTIONS } from '../config.js';
+import { W, PLAYERS, WINS_OPTIONS, KEYS } from '../config.js';
 import { makeChopperView } from '../objects/Chopper.js';
 import { onKey, pollPads, padCount } from '../input.js';
-import { sfx } from '../sfx.js';
+import { sfx, VOICES, makePhrase } from '../sfx.js';
 import { addBackdrop, text, FONT_UI } from './common.js';
 
 const MODES = [
@@ -10,6 +10,7 @@ const MODES = [
   { id: 'bot', label: 'Против компьютера' },
   { id: 'online', label: 'Игра по сети' },
 ];
+const GRAWLIX = '#@!%&$*?';
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
@@ -33,6 +34,8 @@ export class MenuScene extends Phaser.Scene {
       v.setPosition( v.baseX, v.baseY ).setRotation( 0.08 * p.facing );
       return v;
     });
+    this.bubbles = [ null, null ];
+    this.makeVoicePicker();
 
     text( this, W / 2, 104, 'ROTOR CLASH', 92, { title: true, origin: [ 0.5, 0.5 ], depth: 40, strokeThickness: 10 });
     text( this, W / 2, 170, 'дуэль вертолётов на одной клавиатуре', 24, { origin: [ 0.5, 0.5 ], depth: 40, color: '#ffe7c9' });
@@ -82,8 +85,8 @@ export class MenuScene extends Phaser.Scene {
     g.lineBetween( W / 2, 418, W / 2, 560 );
 
     const cols = [
-      { p: PLAYERS[ 0 ], x: 230, fly: [ 'W', 'A', 'S', 'D' ], gun: 'F', rocket: 'G', alt: 'запасные: Пробел и Q' },
-      { p: PLAYERS[ 1 ], x: 680, fly: [ '↑', '←', '↓', '→' ], gun: 'K', rocket: 'L', alt: 'запасные: Num0 / Enter и Num1' },
+      { p: PLAYERS[ 0 ], x: 230, fly: [ 'W', 'A', 'S', 'D' ], gun: 'F', rocket: 'G', taunt: 'R', alt: 'запасные: Пробел и Q' },
+      { p: PLAYERS[ 1 ], x: 680, fly: [ '↑', '←', '↓', '→' ], gun: 'K', rocket: 'L', taunt: 'J', alt: 'запасные: Num0 / Enter и Num1' },
     ];
     this.p2Title = null;
     cols.forEach(( c, i ) => {
@@ -91,7 +94,9 @@ export class MenuScene extends Phaser.Scene {
       if ( i === 1 ) this.p2Title = title;
       let x = c.x;
       c.fly.forEach(( k ) => { x += this.keycap( g, x, 462, k ) + 6; });
-      text( this, x + 8, 479, 'полёт', 19, { origin: [ 0, 0.5 ], depth: 40, color: '#e8e2f0' });
+      x = text( this, x + 8, 479, 'полёт', 19, { origin: [ 0, 0.5 ], depth: 40, color: '#e8e2f0' }).getRightCenter().x + 26;
+      x += this.keycap( g, x, 462, c.taunt ) + 10;
+      text( this, x, 479, 'насмешка', 19, { origin: [ 0, 0.5 ], depth: 40, color: '#e8e2f0' });
       x = c.x;
       x += this.keycap( g, x, 508, c.gun ) + 10;
       x = text( this, x, 525, 'пулемёт', 19, { origin: [ 0, 0.5 ], depth: 40, color: '#e8e2f0' }).getRightCenter().x + 26;
@@ -163,6 +168,12 @@ export class MenuScene extends Phaser.Scene {
       return;
     }
 
+    const who = KEYS.findIndex(( k ) => k.taunt.includes( code ));
+    if ( who >= 0 ) {
+      this.taunt( who );
+      return;
+    }
+
     if ([ 'ArrowUp', 'KeyW', 'PadUp' ].includes( code )) {
       this.modeIdx = Math.max( 0, this.modeIdx - 1 );
 
@@ -205,6 +216,61 @@ export class MenuScene extends Phaser.Scene {
     this.scene.start( 'Game', { mode, wins: WINS_OPTIONS[ this.winsIdx ] });
   }
 
+  // temporary: a plain page dropdown to try the taunt voices one by one
+  makeVoicePicker() {
+    const select = document.createElement( 'select' );
+    select.style.cssText = 'position: fixed; top: 10px; left: 10px; z-index: 10; padding: 4px 8px; '
+      + 'font: 600 14px "Exo 2", sans-serif; color: #fff4e6; background: #161a2b; border: 1px solid #ffd27a; border-radius: 6px;';
+    select.add( new Option( 'Голос: случайный', -1 ));
+    VOICES.forEach(( v, i ) => select.add( new Option( `Голос: ${ v.name }`, i )));
+    select.value = this.registry.get( 'tauntVoice' ) ?? -1;
+    select.addEventListener( 'change', () => {
+      this.registry.set( 'tauntVoice', Number( select.value ));
+      // give the keys back to the menu
+      select.blur();
+    });
+    document.body.append( select );
+    this.events.once( 'shutdown', () => select.remove());
+  }
+
+  // prototype: the voice name is shown to pick the voices worth keeping
+  taunt( i ) {
+    if ( this.bubbles[ i ]) {
+      return;
+    }
+
+    const voice = VOICES[ this.registry.get( 'tauntVoice' )] || Phaser.Utils.Array.GetRandom( VOICES );
+    const phrase = makePhrase( voice );
+    const duration = sfx.taunt( phrase, voice, i ? 0.6 : -0.6 );
+    const swear = phrase.map(( word ) => word.map(() => Phaser.Utils.Array.GetRandom([ ...GRAWLIX ])).join( '' )).join( ' ' );
+    const line = text( this, 0, -9, `${ swear }!`, 26, { title: true, color: '#1c1d2b', origin: [ 0.5, 0.5 ], strokeThickness: 0, shadow: false });
+    const label = text( this, 0, 17, `голос: ${ voice.name }`, 13, { bold: true, color: '#6b6478', origin: [ 0.5, 0.5 ], shadow: false });
+    const w = Math.max( line.width, label.width ) + 36;
+    const h = 62;
+    // the bubble sits outward of its chopper, the tail points back at it
+    const tailX = i ? -30 : 30;
+    const g = this.add.graphics();
+    g.fillStyle( 0xfff4e6, 1 );
+    g.lineStyle( 3, 0x1c1d2b, 1 );
+    g.fillRoundedRect( -w / 2, -h / 2, w, h, 16 );
+    g.strokeRoundedRect( -w / 2, -h / 2, w, h, 16 );
+    g.fillTriangle( tailX - 10, h / 2 - 2, tailX + 10, h / 2 - 2, tailX, h / 2 + 18 );
+    g.lineBetween( tailX - 10, h / 2, tailX, h / 2 + 18 );
+    g.lineBetween( tailX + 10, h / 2, tailX, h / 2 + 18 );
+
+    const v = this.views[ i ];
+    const bubble = this.add.container( v.x - tailX, v.y - 100, [ g, line, label ]).setDepth( 45 ).setScale( 0.3 );
+    this.bubbles[ i ] = bubble;
+    this.tweens.add({ targets: bubble, scale: 1, duration: 180, ease: 'Back.out' });
+    this.time.delayedCall(( duration + 0.5 ) * 1000, () => this.tweens.add({
+      targets: bubble, alpha: 0, scale: 0.8, duration: 200,
+      onComplete: () => {
+        bubble.destroy();
+        this.bubbles[ i ] = null;
+      },
+    }));
+  }
+
   update( time, delta ) {
     pollPads( time );
     const dt = delta / 1000;
@@ -213,6 +279,7 @@ export class MenuScene extends Phaser.Scene {
       v.spin( dt, 1 );
       v.y = v.baseY + Math.sin( time / 600 + i * 2 ) * 8;
       v.x = v.baseX + Math.sin( time / 1300 + i ) * 14;
+      this.bubbles[ i ]?.setPosition( v.x + ( i ? 30 : -30 ), v.y - 100 );
     });
 
     if ( Math.floor( time / 1000 ) !== this.lastPadCheck ) {

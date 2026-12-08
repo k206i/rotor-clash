@@ -33,11 +33,11 @@ export const PLAYERS = [
 export const KEYS = [
   {
     up: [ 'KeyW' ], down: [ 'KeyS' ], left: [ 'KeyA' ], right: [ 'KeyD' ],
-    gun: [ 'KeyF', 'Space' ], rocket: [ 'KeyG', 'KeyQ' ],
+    gun: [ 'KeyF', 'Space' ], rocket: [ 'KeyG', 'KeyQ' ], taunt: [ 'KeyR' ],
   },
   {
     up: [ 'ArrowUp' ], down: [ 'ArrowDown' ], left: [ 'ArrowLeft' ], right: [ 'ArrowRight' ],
-    gun: [ 'KeyK', 'Numpad0', 'Enter' ], rocket: [ 'KeyL', 'Numpad1' ],
+    gun: [ 'KeyK', 'Numpad0', 'Enter' ], rocket: [ 'KeyL', 'Numpad1' ], taunt: [ 'KeyJ' ],
   },
 ];
 
