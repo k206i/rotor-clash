@@ -4,6 +4,8 @@
 Сделана на **Phaser 4** + **Vite**. Вся графика рисуется кодом, звуки синтезируются
 Web Audio, поэтому файлов с картинками и звуками в проекте нет.
 
+**Играть в браузере:** https://k206i.github.io/rotor-clash/
+
 ## Запуск
 
 ```bash
@@ -21,6 +23,8 @@ npm run dev
 ```bash
 npm run build
 ```
+
+При пуше в `main` GitHub Actions сам собирает `dist/` и выкладывает игру на GitHub Pages.
 
 Лёгкая сборка в `dist-artifact/`, где Phaser и шрифты грузятся с CDN (jsDelivr и Google Fonts),
 а в папке остаётся только код игры, около 74 КБ:
