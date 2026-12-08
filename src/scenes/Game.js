@@ -5,6 +5,7 @@ import { playerInput, onKey, pollPads } from '../input.js';
 import { sfx } from '../sfx.js';
 import { Bot } from '../ai.js';
 import { addBackdrop, text } from './common.js';
+import { net } from '../net.js';
 
 const pick = ( a, b, test ) => ( test( a ) ? [ a, b ] : [ b, a ]);
 const isBullet = ( o ) => o.isBullet;
@@ -20,6 +21,7 @@ export class GameScene extends Phaser.Scene {
   init( data ) {
     this.mode = data.mode || 'pvp';
     this.winsNeeded = data.wins || 3;
+    this.isOnline = this.mode === 'host' || this.mode === 'guest';
   }
 
   create() {
@@ -29,6 +31,8 @@ export class GameScene extends Phaser.Scene {
     this.endTimer = null;
     this.burns = [];
     this.pausedAt = 0;
+    this.crateId = 0;
+    this.escAt = -Infinity;
 
     this.updateClouds = addBackdrop( this );
     this.physics.world.setBounds( 0, CEILING_Y, W, H - CEILING_Y );
@@ -85,7 +89,7 @@ export class GameScene extends Phaser.Scene {
     this.offKey = onKey(( code, e ) => this.onKey( code, e ));
     // pause when the window loses focus so nobody dies without control
     this.onBlur = () => {
-      if ( this.scene.isActive() && this.state !== 'matchEnd' ) this.onKey( 'Escape', { repeat: false });
+      if ( !this.isOnline && this.scene.isActive() && this.state !== 'matchEnd' ) this.onKey( 'Escape', { repeat: false });
     };
     window.addEventListener( 'blur', this.onBlur );
     this.events.once( 'shutdown', () => this.cleanup());
@@ -94,11 +98,24 @@ export class GameScene extends Phaser.Scene {
       this.banner.setVisible( false );
     });
     this.events.on( 'resume', () => this.banner.setVisible( true ));
-    this.startRound();
+    this.isOnline && this.setupNet();
+    if ( this.mode === 'guest' ) {
+      this.physics.world.pause();
+
+    } else {
+      this.startRound();
+    }
   }
 
   cleanup() {
     this.offKey?.();
+    this.unwrapEffects?.();
+    this.unwrapEffects = null;
+    if ( this.isOnline ) {
+      net.onData = null;
+      net.onClose = null;
+    }
+
     window.removeEventListener( 'blur', this.onBlur );
     this.choppers.forEach(( c ) => c.rotorSound.stop());
     this.events.off( 'pause' );
@@ -321,6 +338,7 @@ export class GameScene extends Phaser.Scene {
     let x;
     do x = Phaser.Math.Between( 200, W - 200 ); while ( x > 550 && x < 730 );
     const c = this.crates.create( x, -30, `crate-${ kind }` );
+    c.id = ++this.crateId;
     c.isCrate = true;
     c.kind = kind;
     c.landed = false;
@@ -378,9 +396,7 @@ export class GameScene extends Phaser.Scene {
           c.landed = true;
           c.body.setVelocity( 0, 0 );
           this.dust( c.x, c.y + 12, 3 );
-          const ch = c.chute;
-          c.chute = null;
-          this.tweens.add({ targets: ch, alpha: 0, x: ch.x + 30, y: ch.y + 12, angle: 70, duration: 700, onComplete: () => ch.destroy() });
+          this.dropChute( c );
         }
 
       } else {
@@ -401,7 +417,7 @@ export class GameScene extends Phaser.Scene {
     this.rockets.getChildren().forEach(( r ) => r.disableBody( true, true ));
     [ ...this.crates.getChildren() ].forEach(( c ) => this.removeCrate( c ));
     this.choppers.forEach(( c ) => c.reset());
-    this.roundText.setText( `Раунд ${ this.round } · до ${ this.winsNeeded } побед` );
+    this.showRound();
 
     const steps = [ '3', '2', '1', 'В БОЙ!' ];
     steps.forEach(( s, i ) => {
@@ -432,8 +448,7 @@ export class GameScene extends Phaser.Scene {
       this.score[ winner.id ]++;
     }
 
-    this.scoreText.setText( `${ this.score[ 0 ] } : ${ this.score[ 1 ] }` );
-    this.tweens.add({ targets: this.scoreText, scale: 1.35, duration: 160, yoyo: true });
+    this.showScore();
     if ( winner && this.score[ winner.id ] >= this.winsNeeded ) {
       this.time.delayedCall( 1400, () => this.showMatchEnd( winner ));
       this.flashBanner( `${ winner.name } побеждает`, winner.def.css, 64, 1300 );
@@ -452,6 +467,7 @@ export class GameScene extends Phaser.Scene {
 
   showMatchEnd( winner ) {
     this.state = 'matchEnd';
+    this.mode === 'host' && net.send({ t: 'end', winner: winner.id, stats: this.choppers.map(( c ) => c.stats ) });
     const g = this.add.graphics().setDepth( 200 );
     g.fillStyle( 0x0c0e18, 0.72 );
     g.fillRect( 0, 0, W, H );
@@ -497,16 +513,28 @@ export class GameScene extends Phaser.Scene {
 
     if ( this.state === 'matchEnd' ) {
       if ([ 'Enter', 'Space', 'PadA', 'PadStart' ].includes( code )) {
-        this.scene.restart({ mode: this.mode, wins: this.winsNeeded });
+        this.rematch();
 
       } else if ([ 'Escape', 'PadB' ].includes( code )) {
-        this.scene.start( 'Menu' );
+        this.leave();
       }
 
       return;
     }
 
     if ([ 'Escape', 'KeyP', 'PadStart' ].includes( code )) {
+      // a match on two screens can't pause, a second press leaves it
+      if ( this.isOnline ) {
+        if ( this.time.now - this.escAt < 2000 ) {
+          this.leave();
+          return;
+        }
+
+        this.escAt = this.time.now;
+        this.toast( 'Нажмите Esc ещё раз, чтобы выйти в меню' );
+        return;
+      }
+
       if ( performance.now() - ( this.registry.get( 'resumedAt' ) || 0 ) < 150 ) {
         return;
       }
@@ -603,18 +631,27 @@ export class GameScene extends Phaser.Scene {
   update( time, delta ) {
     pollPads( time );
     const dt = Math.min( delta / 1000, 1 / 20 );
-    const locked = this.state !== 'fight';
-    const [ a, b ] = this.choppers;
-
     let inA = playerInput( 0 );
-    let inB;
-    if ( this.bot ) {
+    // one player at this keyboard: either key set flies
+    if ( this.mode !== 'pvp' ) {
       const alt = playerInput( 1 );
       inA = { x: inA.x || alt.x, y: inA.y || alt.y, gun: inA.gun || alt.gun, rocket: inA.rocket || alt.rocket };
+    }
+
+    if ( this.mode === 'guest' ) {
+      this.updateGuest( dt, inA );
+      this.updateScenery( dt );
+      return;
+    }
+
+    const locked = this.state !== 'fight';
+    const [ a, b ] = this.choppers;
+    let inB;
+    if ( this.bot ) {
       inB = this.bot.think( dt );
 
     } else {
-      inB = playerInput( 1 );
+      inB = this.mode === 'host' ? this.remoteInput() : playerInput( 1 );
     }
 
     a.update( dt, inA, locked );
@@ -638,8 +675,7 @@ export class GameScene extends Phaser.Scene {
       r.life -= dt;
       r.speed = Math.min( R.speedMax, r.speed + R.accel * dt );
       r.body.setVelocity( r.dir.x * r.speed, r.dir.y * r.speed );
-      this.fx.trail.emitParticleAt( r.x - r.dir.x * 14, r.y - r.dir.y * 14, 1 );
-      this.fx.burn.emitParticleAt( r.x - r.dir.x * 12, r.y - r.dir.y * 12, 1 );
+      this.rocketTrail( r.x, r.y, r.dir.x, r.dir.y );
       if ( r.y > H ) {
         this.explodeRocket( r, null );
 
@@ -658,6 +694,16 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
+    this.updateScenery( dt );
+    this.mode === 'host' && this.sendSnapshot( time );
+  }
+
+  rocketTrail( x, y, dx, dy ) {
+    this.fx.trail.emitParticleAt( x - dx * 14, y - dy * 14, 1 );
+    this.fx.burn.emitParticleAt( x - dx * 12, y - dy * 12, 1 );
+  }
+
+  updateScenery( dt ) {
     for ( const s of this.burns ) {
       s.t -= dt;
       s.k -= dt;
@@ -671,5 +717,229 @@ export class GameScene extends Phaser.Scene {
     this.burns = this.burns.filter(( s ) => s.t > 0 );
     this.updateClouds( dt );
     this.drawHud();
+  }
+
+  showScore() {
+    this.scoreText.setText( `${ this.score[ 0 ] } : ${ this.score[ 1 ] }` );
+    this.tweens.add({ targets: this.scoreText, scale: 1.35, duration: 160, yoyo: true });
+  }
+
+  showRound() {
+    this.roundText.setText( `Раунд ${ this.round } · до ${ this.winsNeeded } побед` );
+  }
+
+  dropChute( c ) {
+    const ch = c.chute;
+    c.chute = null;
+    this.tweens.add({ targets: ch, alpha: 0, x: ch.x + 30, y: ch.y + 12, angle: 70, duration: 700, onComplete: () => ch.destroy() });
+  }
+
+  // online: the host simulates everything, the guest sends its controls and draws what the host reports
+  setupNet() {
+    this.toast( this.mode === 'host' ? 'Ваш вертолёт оранжевый, слева' : 'Ваш вертолёт мятный, справа' );
+    net.onData = ( m ) => this.onNet( m );
+    net.onClose = () => this.onNetClosed();
+    if ( this.mode === 'host' ) {
+      this.remoteQueue = [];
+      this.remoteIn = { x: 0, y: 0, gun: false, rocket: false };
+      this.outbox = [];
+      this.sentAt = 0;
+      this.unwrapEffects = this.recordEffects();
+
+    } else {
+      this.snap = null;
+      this.sentInput = '';
+      this.ghostBullets = [];
+      this.ghostRockets = [];
+      this.guestCrates = new Map();
+    }
+  }
+
+  // [ key, object, methods ]: effects the guest replays with the same arguments
+  effectTargets() {
+    return [
+      [ 'scene', this, [ 'boom', 'flashBanner', 'floatText', 'addBurnSpot', 'showScore' ]],
+      [ 'camera', this.cameras.main, [ 'shake' ]],
+      [ 'sfx', sfx, [ 'gun', 'hit', 'rocket', 'thud', 'explosion', 'pickup', 'beep' ]],
+      ...Object.entries( this.fx ).map(([ key, emitter ]) => [ key, emitter, [ 'explode' ]]),
+    ];
+  }
+
+  // host: each effect call is also queued for the guest, returns the undo function
+  recordEffects() {
+    const undo = [];
+    let isNested = false;
+    for ( const [ key, obj, names ] of this.effectTargets()) {
+      for ( const name of names ) {
+        const isOwn = Object.hasOwn( obj, name );
+        const fn = obj[ name ];
+        obj[ name ] = ( ...args ) => {
+          // an effect made of other effects is sent once
+          if ( isNested ) {
+            return fn.apply( obj, args );
+          }
+
+          this.outbox.push([ key, name, ...args ]);
+          isNested = true;
+          try {
+            return fn.apply( obj, args );
+
+          } finally {
+            isNested = false;
+          }
+        };
+        undo.push(() => {
+          if ( isOwn ) {
+            obj[ name ] = fn;
+
+          } else {
+            delete obj[ name ];
+          }
+        });
+      }
+    }
+
+    return () => undo.forEach(( u ) => u());
+  }
+
+  onNet( m ) {
+    if ( m.t === 'in' ) {
+      this.remoteQueue.push( m );
+
+    } else if ( m.t === 'snap' ) {
+      this.snap = m;
+      this.score = m.score;
+      if ( m.round !== this.round ) {
+        this.round = m.round;
+        this.showRound();
+      }
+
+      const targets = Object.fromEntries( this.effectTargets().map(([ key, obj ]) => [ key, obj ]));
+      for ( const [ key, name, ...args ] of m.effects ) targets[ key ][ name ]( ...args );
+
+    } else if ( m.t === 'end' ) {
+      m.stats.forEach(( st, i ) => { this.choppers[ i ].stats = st; });
+      this.showMatchEnd( this.choppers[ m.winner ]);
+
+    } else if ( m.t === 'rematch' ) {
+      this.state === 'matchEnd' && this.rematch();
+
+    } else if ( m.t === 'restart' ) {
+      this.scene.restart({ mode: this.mode, wins: this.winsNeeded });
+    }
+  }
+
+  onNetClosed() {
+    net.close();
+    this.state = 'gone';
+    this.flashBanner( 'Соперник отключился', '#ff8a6a', 56, 1500 );
+    this.time.delayedCall( 2200, () => this.scene.start( 'Menu' ));
+  }
+
+  // the host starts the rematch for both
+  rematch() {
+    if ( this.mode === 'guest' ) {
+      net.send({ t: 'rematch' });
+      return;
+    }
+
+    this.mode === 'host' && net.send({ t: 'restart' });
+    this.scene.restart({ mode: this.mode, wins: this.winsNeeded });
+  }
+
+  leave() {
+    this.isOnline && net.close();
+    this.scene.start( 'Menu' );
+  }
+
+  // one remote state per frame, so a tap shorter than a frame still fires
+  remoteInput() {
+    const q = this.remoteQueue;
+    // a backlog (an analog stick changes every frame) would only add delay
+    while ( q.length > 3 ) q.shift();
+    if ( q.length ) this.remoteIn = q.shift();
+    return this.remoteIn;
+  }
+
+  sendSnapshot( time ) {
+    // about 70 a second at most, also on fast monitors
+    if ( time - this.sentAt < 12 ) {
+      return;
+    }
+
+    this.sentAt = time;
+    const list = ( group, fn ) => group.getChildren().filter(( o ) => o.active ).map( fn );
+    net.send({
+      t: 'snap',
+      choppers: this.choppers.map(( c ) => c.netState()),
+      bullets: list( this.bullets, ( o ) => [ o.x, o.y, o.flipX ]),
+      rockets: list( this.rockets, ( o ) => [ o.x, o.y, o.rotation ]),
+      crates: list( this.crates, ( o ) => [ o.id, o.x, o.y, o.kind, o.alpha, o.chute ? o.chute.rotation : null ]),
+      score: this.score,
+      round: this.round,
+      effects: this.outbox,
+    });
+    this.outbox = [];
+  }
+
+  updateGuest( dt, inp ) {
+    const key = `${ inp.x },${ inp.y },${ inp.gun },${ inp.rocket }`;
+    if ( key !== this.sentInput ) {
+      this.sentInput = key;
+      net.send({ t: 'in', ...inp });
+    }
+
+    const m = this.snap;
+    if ( !m ) {
+      return;
+    }
+
+    this.choppers.forEach(( c, i ) => c.mirror( m.choppers[ i ], dt ));
+    this.syncGhosts( this.ghostBullets, m.bullets, 'bullet', ( g, [ x, y, isFlipped ]) => {
+      g.setPosition( x, y ).setFlipX( isFlipped ).setBlendMode( 'ADD' );
+    });
+    this.syncGhosts( this.ghostRockets, m.rockets, 'rocket', ( g, [ x, y, rot ]) => {
+      g.setPosition( x, y ).setRotation( rot );
+      this.rocketTrail( x, y, Math.cos( rot ), Math.sin( rot ));
+    });
+    this.syncCrates( m.crates );
+  }
+
+  // guest: one reusable image per bullet or rocket the host reports
+  syncGhosts( pool, list, key, apply ) {
+    list.forEach(( item, i ) => {
+      pool[ i ] ??= this.add.image( 0, 0, key ).setDepth( 11 );
+      apply( pool[ i ].setVisible( true ), item );
+    });
+    pool.slice( list.length ).forEach(( g ) => g.setVisible( false ));
+  }
+
+  // guest: crates keep the host's id, so each parachute drops or fades with its own crate
+  syncCrates( list ) {
+    const seen = new Set();
+    for ( const [ id, x, y, kind, alpha, chuteRot ] of list ) {
+      seen.add( id );
+      let c = this.guestCrates.get( id );
+      if ( !c ) {
+        c = this.add.image( x, y, `crate-${ kind }` ).setDepth( 6 );
+        c.chute = chuteRot === null ? null : this.add.image( x, y - 10, 'chute' ).setOrigin( 0.5, 1 ).setDepth( 6 );
+        this.guestCrates.set( id, c );
+      }
+
+      c.setPosition( x, y ).setAlpha( alpha );
+      if ( chuteRot !== null ) {
+        c.chute?.setPosition( x, y - 10 ).setRotation( chuteRot );
+
+      } else if ( c.chute ) {
+        this.dropChute( c );
+      }
+    }
+
+    for ( const [ id, c ] of this.guestCrates ) {
+      if ( !seen.has( id )) {
+        this.removeCrate( c );
+        this.guestCrates.delete( id );
+      }
+    }
   }
 }

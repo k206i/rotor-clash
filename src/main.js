@@ -7,6 +7,7 @@ import { BootScene } from './scenes/Boot.js';
 import { MenuScene } from './scenes/Menu.js';
 import { GameScene } from './scenes/Game.js';
 import { PauseScene } from './scenes/Pause.js';
+import { LobbyScene } from './scenes/Lobby.js';
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
@@ -20,7 +21,7 @@ const game = new Phaser.Game({
   // physics steps with the frame, smooth on 144 Hz monitors
   physics: { default: 'arcade', arcade: { gravity: { x: 0, y: 0 }, fixedStep: false, debug: false } },
   input: { keyboard: false, gamepad: false },
-  scene: [ BootScene, MenuScene, GameScene, PauseScene ],
+  scene: [ BootScene, MenuScene, LobbyScene, GameScene, PauseScene ],
 });
 
 // debug access from the browser console

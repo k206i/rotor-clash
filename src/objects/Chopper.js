@@ -9,6 +9,9 @@ const EXHAUST = { x: -2, y: -14 };
 export const MUZZLE = { x: 50, y: 11 };
 export const LAUNCHER = { x: 26, y: 10 };
 
+// sent to the online guest as is
+const NET_FIELDS = [ 'facing', 'alive', 'hp', 'fuel', 'rockets', 'regenT', 'rotor' ];
+
 export function makeChopperView( scene, def ) {
   const disc = scene.add.image( ROTOR.x, ROTOR.y, 'rotordisc' );
   const blade = scene.add.image( ROTOR.x, ROTOR.y, 'blade' );
@@ -80,6 +83,8 @@ export class Chopper {
     this.lastVy = 0;
     this.prevGun = false;
     this.prevRocket = false;
+    // rotor spin, sound volume, sound rate
+    this.rotor = [ 0.85, 0.55, 0.85 ];
     this.t = Math.random() * 10;
     this.view.setVisible( true ).setPosition( d.spawnX, SPAWN_Y ).setRotation( 0 );
     this.view.scaleX = d.facing;
@@ -182,8 +187,8 @@ export class Chopper {
     this.view.y = this.hit.y + ( grounded ? 0 : Math.sin( this.t * 3.1 ) * 1.6 );
     this.view.scaleX = Math.abs( this.sx ) < 0.04 ? 0.04 * this.facing : this.sx;
     const lift = 0.85 + 0.35 * Math.max( 0, -iy ) + 0.12 * Math.abs( ix );
-    this.view.spin( dt, lift );
-    this.rotorSound.set( 0.55 + 0.45 * ( lift - 0.85 ), this.pan, lift );
+    this.rotor = [ lift, 0.55 + 0.45 * ( lift - 0.85 ), lift ];
+    this.spinRotor( dt );
 
     const gun = !locked && inp.gun;
     if ( gun && !this.prevGun && canFire && this.gunCd <= 0 ) {
@@ -193,10 +198,7 @@ export class Chopper {
     }
 
     this.prevGun = gun;
-
-    const mz = this.view.parts.muzzle;
-    mz.setVisible( this.muzzleT > 0 );
-    if ( mz.visible ) mz.setScale( 0.8 + Math.random() * 0.6, 0.7 + Math.random() * 0.6 );
+    this.showMuzzle( this.muzzleT > 0 );
 
     const R = T.rocket;
     const rk = !locked && inp.rocket;
@@ -218,16 +220,60 @@ export class Chopper {
       this.regenT = 0;
     }
 
+    this.emitSmoke( dt );
+    this.lastVx = b.velocity.x;
+    this.lastVy = b.velocity.y;
+  }
+
+  spinRotor( dt ) {
+    const [ spin, volume, rate ] = this.rotor;
+    this.view.spin( dt, spin );
+    this.rotorSound.set( volume, this.pan, rate );
+  }
+
+  showMuzzle( isOn ) {
+    const mz = this.view.parts.muzzle;
+    mz.setVisible( isOn );
+    if ( isOn ) mz.setScale( 0.8 + Math.random() * 0.6, 0.7 + Math.random() * 0.6 );
+  }
+
+  emitSmoke( dt ) {
+    const fx = this.scene.fx;
+    if ( !this.alive ) {
+      fx.smoke.emitParticleAt( this.x, this.y - 6, 1 );
+      fx.burn.emitParticleAt( this.x + ( Math.random() - 0.5 ) * 20, this.y, 2 );
+      return;
+    }
+
     this.smokeT -= dt;
     if ( this.hp < 55 && this.smokeT <= 0 ) {
       const p = this.localToWorld( EXHAUST.x, EXHAUST.y );
-      sc.fx.smoke.emitParticleAt( p.x, p.y, 1 );
-      if ( this.hp < 28 ) sc.fx.burn.emitParticleAt( p.x, p.y, 1 );
+      fx.smoke.emitParticleAt( p.x, p.y, 1 );
+      if ( this.hp < 28 ) fx.burn.emitParticleAt( p.x, p.y, 1 );
       this.smokeT = this.hp < 28 ? 0.035 : 0.09;
     }
+  }
 
-    this.lastVx = b.velocity.x;
-    this.lastVy = b.velocity.y;
+  netState() {
+    const v = this.view;
+    const s = {
+      x: this.x, y: this.y, viewX: v.x, viewY: v.y, rotation: v.rotation, scaleX: v.scaleX,
+      isVisible: v.visible, isFlashing: !!this.flashing, isMuzzle: v.parts.muzzle.visible,
+    };
+    NET_FIELDS.forEach(( k ) => { s[ k ] = this[ k ]; });
+    return s;
+  }
+
+  // online guest: the host simulates, here only the looks are updated
+  mirror( s, dt ) {
+    NET_FIELDS.forEach(( k ) => { this[ k ] = s[ k ]; });
+    this.hit.setPosition( s.x, s.y );
+    this.view.setPosition( s.viewX, s.viewY ).setRotation( s.rotation ).setVisible( s.isVisible );
+    this.view.scaleX = s.scaleX;
+    this.setFlash( s.isFlashing );
+    this.showMuzzle( s.isMuzzle );
+    this.spinRotor( dt );
+    s.isVisible && this.emitSmoke( dt );
   }
 
   checkImpacts() {
@@ -301,17 +347,15 @@ export class Chopper {
 
   updateWreck( dt ) {
     const b = this.hit.body;
-    const sc = this.scene;
     this.deathT += dt;
     b.velocity.y = Math.min( b.velocity.y + 650 * dt, 700 );
     b.velocity.x *= Math.pow( 0.5, dt );
     this.view.rotation += this.facing * dt * ( 3 + this.deathT * 4 );
     this.view.x = this.hit.x;
     this.view.y = this.hit.y;
-    this.view.spin( dt, Math.max( 0, 1 - this.deathT * 0.7 ));
-    this.rotorSound.set( Math.max( 0, 0.6 - this.deathT * 0.6 ), this.pan, Math.max( 0.3, 1 - this.deathT ));
-    sc.fx.smoke.emitParticleAt( this.x, this.y - 6, 1 );
-    sc.fx.burn.emitParticleAt( this.x + ( Math.random() - 0.5 ) * 20, this.y, 2 );
+    this.rotor = [ Math.max( 0, 1 - this.deathT * 0.7 ), Math.max( 0, 0.6 - this.deathT * 0.6 ), Math.max( 0.3, 1 - this.deathT ) ];
+    this.spinRotor( dt );
+    this.emitSmoke( dt );
     const hitSomething = !b.blocked.none;
     if (( hitSomething && this.deathT > 0.08 ) || this.deathT > 3.5 ) this.wreck();
   }
@@ -321,6 +365,7 @@ export class Chopper {
     this.view.setVisible( false );
     this.hit.body.stop();
     this.hit.body.enable = false;
+    this.rotor = [ 0, 0, 1 ];
     this.rotorSound.set( 0, this.pan );
     this.scene.boom( this.x, this.y, 1.5 );
     this.scene.addBurnSpot( this.x, Math.min( this.y + 10, 660 ));

@@ -8,6 +8,7 @@ import { addBackdrop, text, FONT_UI } from './common.js';
 const MODES = [
   { id: 'pvp', label: 'Два игрока' },
   { id: 'bot', label: 'Против компьютера' },
+  { id: 'online', label: 'Игра по сети' },
 ];
 
 export class MenuScene extends Phaser.Scene {
@@ -36,12 +37,12 @@ export class MenuScene extends Phaser.Scene {
     text( this, W / 2, 104, 'ROTOR CLASH', 92, { title: true, origin: [ 0.5, 0.5 ], depth: 40, strokeThickness: 10 });
     text( this, W / 2, 170, 'дуэль вертолётов на одной клавиатуре', 24, { origin: [ 0.5, 0.5 ], depth: 40, color: '#ffe7c9' });
 
-    this.buttons = MODES.map(( m, i ) => this.makeButton( W / 2, 238 + i * 66, m.label, () => {
+    this.buttons = MODES.map(( m, i ) => this.makeButton( W / 2, 226 + i * 58, m.label, () => {
       this.modeIdx = i;
       this.start();
     }));
 
-    this.winsText = text( this, W / 2, 366, '', 22, { origin: [ 0.5, 0.5 ], depth: 40, bold: true });
+    this.winsText = text( this, W / 2, 384, '', 22, { origin: [ 0.5, 0.5 ], depth: 40, bold: true });
     this.winsText.setInteractive({ useHandCursor: true }).on( 'pointerdown', () => this.changeWins( 1 ));
 
     this.drawControls();
@@ -136,11 +137,12 @@ export class MenuScene extends Phaser.Scene {
     });
 
     this.winsText.setText( `◀   до ${ WINS_OPTIONS[ this.winsIdx ] } побед   ▶` );
-    const bot = MODES[ this.modeIdx ].id === 'bot';
-    this.p2Title.setText( bot ? 'Компьютер' : PLAYERS[ 1 ].name );
-    this.tip.setText( bot
-      ? 'Против компьютера можно играть любым набором клавиш: WASD или стрелками.'
-      : 'Сбивают три пули или одна ракета. Заправка на площадках. Ракеты копятся сами до двух.' );
+    const mode = MODES[ this.modeIdx ].id;
+    this.p2Title.setText( mode === 'bot' ? 'Компьютер' : PLAYERS[ 1 ].name );
+    this.tip.setText({
+      bot: 'Против компьютера можно играть любым набором клавиш: WASD или стрелками.',
+      online: 'Один создаёт игру и называет код, второй подключается. Управление: WASD или стрелки.',
+    }[ mode ] || 'Сбивают три пули или одна ракета. Заправка на площадках. Ракеты копятся сами до двух.' );
     const pads = padCount();
     const touchOnly = window.matchMedia?.( '(hover: none) and (pointer: coarse)' ).matches && !pads;
     this.footer.setText( touchOnly
@@ -162,10 +164,10 @@ export class MenuScene extends Phaser.Scene {
     }
 
     if ([ 'ArrowUp', 'KeyW', 'PadUp' ].includes( code )) {
-      this.modeIdx = 0;
+      this.modeIdx = Math.max( 0, this.modeIdx - 1 );
 
     } else if ([ 'ArrowDown', 'KeyS', 'PadDown' ].includes( code )) {
-      this.modeIdx = 1;
+      this.modeIdx = Math.min( MODES.length - 1, this.modeIdx + 1 );
 
     } else if ([ 'ArrowLeft', 'KeyA', 'PadLeft' ].includes( code )) {
       return this.changeWins( -1 );
@@ -173,11 +175,8 @@ export class MenuScene extends Phaser.Scene {
     } else if ([ 'ArrowRight', 'KeyD', 'PadRight' ].includes( code )) {
       return this.changeWins( 1 );
 
-    } else if ( code === 'Digit1' ) {
-      this.modeIdx = 0;
-
-    } else if ( code === 'Digit2' ) {
-      this.modeIdx = 1;
+    } else if ( /^Digit[1-3]$/.test( code )) {
+      this.modeIdx = Number( code[ 5 ]) - 1;
 
     } else if ( code === 'KeyM' ) {
       sfx.toggleMute();
@@ -197,7 +196,13 @@ export class MenuScene extends Phaser.Scene {
     this.registry.set( 'modeIdx', this.modeIdx );
     this.registry.set( 'winsIdx', this.winsIdx );
     sfx.beep( true );
-    this.scene.start( 'Game', { mode: MODES[ this.modeIdx ].id, wins: WINS_OPTIONS[ this.winsIdx ] });
+    const mode = MODES[ this.modeIdx ].id;
+    if ( mode === 'online' ) {
+      this.scene.start( 'Lobby' );
+      return;
+    }
+
+    this.scene.start( 'Game', { mode, wins: WINS_OPTIONS[ this.winsIdx ] });
   }
 
   update( time, delta ) {
