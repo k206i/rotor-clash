@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { TUNE, SPAWN_Y, W, CEILING_Y, PADS } from '../config.js';
 import { sfx } from '../sfx.js';
+import { round2 } from '../net.js';
 
 // sprite points relative to the center, chopper facing right
 const ROTOR = { x: 10.5, y: -22 };
@@ -9,7 +10,7 @@ const EXHAUST = { x: -2, y: -14 };
 export const MUZZLE = { x: 50, y: 11 };
 export const LAUNCHER = { x: 26, y: 10 };
 
-// sent to the online guest as is
+// sent to the online guest, numbers rounded
 const NET_FIELDS = [ 'facing', 'alive', 'hp', 'fuel', 'rockets', 'regenT', 'rotor' ];
 
 export function makeChopperView( scene, def ) {
@@ -261,6 +262,11 @@ export class Chopper {
       isVisible: v.visible, isFlashing: !!this.flashing, isMuzzle: v.parts.muzzle.visible,
     };
     NET_FIELDS.forEach(( k ) => { s[ k ] = this[ k ]; });
+    for ( const k in s ) {
+      if ( typeof s[ k ] === 'number' ) s[ k ] = round2( s[ k ] );
+    }
+
+    s.rotor = this.rotor.map( round2 );
     return s;
   }
 

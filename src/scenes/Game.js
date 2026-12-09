@@ -8,7 +8,7 @@ import { sfx, VOICES, makePhrase } from '../sfx.js';
 import { Bot } from '../ai.js';
 import { addBackdrop, text } from './common.js';
 import { Taunts, pickVoice } from './taunt.js';
-import { net } from '../net.js';
+import { net, round2 } from '../net.js';
 
 const pick = ( a, b, test ) => ( test( a ) ? [ a, b ] : [ b, a ]);
 const isBullet = ( o ) => o.isBullet;
@@ -1007,8 +1007,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   sendSnapshot( time ) {
-    // about 70 a second at most, also on fast monitors
-    if ( time - this.sentAt < 12 ) {
+    // about 70 a second at most, also on fast monitors, a slow link gets fewer but fresh ones,
+    // shortcut: effects wait in the outbox meanwhile, after ~5 s of a stalled link the message tops PeerJS's 16 KB and drops the link
+    if ( time - this.sentAt < 12 || net.isBusy()) {
       return;
     }
 
@@ -1017,9 +1018,9 @@ export class GameScene extends Phaser.Scene {
     net.send({
       t: 'snap',
       choppers: this.choppers.map(( c ) => c.netState()),
-      bullets: list( this.bullets, ( o ) => [ o.x, o.y, o.flipX ]),
-      rockets: list( this.rockets, ( o ) => [ o.x, o.y, o.rotation ]),
-      crates: list( this.crates, ( o ) => [ o.id, o.x, o.y, o.kind, o.alpha, o.chute ? o.chute.rotation : null ]),
+      bullets: list( this.bullets, ( o ) => [ round2( o.x ), round2( o.y ), o.flipX ]),
+      rockets: list( this.rockets, ( o ) => [ round2( o.x ), round2( o.y ), round2( o.rotation ) ]),
+      crates: list( this.crates, ( o ) => [ o.id, round2( o.x ), round2( o.y ), o.kind, round2( o.alpha ), o.chute ? round2( o.chute.rotation ) : null ]),
       score: this.score,
       round: this.round,
       effects: this.outbox,

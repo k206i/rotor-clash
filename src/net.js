@@ -1,5 +1,10 @@
 // online link: the PeerJS server only introduces the two browsers, game data then goes directly between them
 const PREFIX = 'rotor-clash-';
+// unsent bytes above this mean the link is slower than the game
+const BUSY_BYTES = 8000;
+
+// two decimals are plenty on screen and cut the traffic
+export const round2 = ( v ) => Math.round( v * 100 ) / 100;
 
 let peer = null;
 let conn = null;
@@ -60,6 +65,10 @@ export const net = {
 
   send( msg ) {
     conn?.open && conn.send( msg );
+  },
+
+  isBusy() {
+    return ( conn?.dataChannel?.bufferedAmount ?? 0 ) > BUSY_BYTES;
   },
 
   close() {
