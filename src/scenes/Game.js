@@ -1,10 +1,11 @@
 import Phaser from 'phaser';
-import { W, H, CEILING_Y, SOLIDS, PLAYERS, TUNE } from '../config.js';
+import { W, H, CEILING_Y, SOLIDS, PLAYERS, TUNE, KEYS } from '../config.js';
 import { Chopper, MUZZLE, LAUNCHER } from '../objects/Chopper.js';
-import { playerInput, onKey, pollPads } from '../input.js';
-import { sfx } from '../sfx.js';
+import { playerInput, onKey, pollPads, isTauntHeld } from '../input.js';
+import { sfx, VOICES, makePhrase } from '../sfx.js';
 import { Bot } from '../ai.js';
 import { addBackdrop, text } from './common.js';
+import { Taunts, pickVoice } from './taunt.js';
 import { net } from '../net.js';
 
 const pick = ( a, b, test ) => ( test( a ) ? [ a, b ] : [ b, a ]);
@@ -22,6 +23,8 @@ export class GameScene extends Phaser.Scene {
     this.mode = data.mode || 'pvp';
     this.winsNeeded = data.wins || 3;
     this.isOnline = this.mode === 'host' || this.mode === 'guest';
+    // the chopper this keyboard flies when only one player is here
+    this.me = this.mode === 'guest' ? 1 : 0;
   }
 
   create() {
@@ -56,6 +59,10 @@ export class GameScene extends Phaser.Scene {
     } else {
       this.bot = null;
     }
+
+    this.taunts = new Taunts( this, this.choppers, { lift: 60, scale: 0.8 });
+    // "случайный" picks one voice per player for the whole match
+    this.voices = [ 0, 1 ].map(( i ) => pickVoice( this.registry.get( `tauntVoice${ this.mode === 'pvp' ? i : 0 }` )));
 
     const zones = this.choppers.map(( c ) => c.hit );
     this.physics.add.collider( zones, this.solids );
@@ -522,6 +529,12 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    const who = KEYS.findIndex(( k ) => k.taunt.includes( code ));
+    if ( who >= 0 ) {
+      this.requestTaunt( this.mode === 'pvp' ? who : this.me );
+      return;
+    }
+
     if ([ 'Escape', 'KeyP', 'PadStart' ].includes( code )) {
       // a match on two screens can't pause, a second press leaves it
       if ( this.isOnline ) {
@@ -542,6 +555,36 @@ export class GameScene extends Phaser.Scene {
       this.scene.launch( 'Pause' );
       this.scene.pause();
     }
+  }
+
+  isMine( i ) {
+    return this.mode === 'pvp' || i === this.me;
+  }
+
+  // the guest only asks, the host picks the phrase, so both screens hear the same one
+  requestTaunt( i, anger = 0, voice = this.voices[ i ]) {
+    if ( this.taunts.isBusy( i ) || this.state === 'matchEnd' ) {
+      return;
+    }
+
+    if ( this.mode === 'guest' ) {
+      net.send({ t: 'taunt', voice, anger });
+      return;
+    }
+
+    this.sayTaunt( i, voice, makePhrase( VOICES[ voice ]), anger );
+  }
+
+  // an effect: the guest replays it with the same arguments
+  sayTaunt( i, voice, phrase, anger ) {
+    const duration = this.taunts.say( i, voice, phrase, anger );
+    if ( !this.isMine( i )) {
+      return;
+    }
+
+    // a held key keeps the taunts coming, a second apart and angrier up to the third one
+    const isHeld = () => ( this.mode === 'pvp' ? isTauntHeld( i ) : isTauntHeld( 0 ) || isTauntHeld( 1 ));
+    this.time.delayedCall(( duration + 1 ) * 1000, () => isHeld() && this.requestTaunt( i, Math.min( anger + 1, 2 )));
   }
 
   makeHud() {
@@ -716,6 +759,7 @@ export class GameScene extends Phaser.Scene {
 
     this.burns = this.burns.filter(( s ) => s.t > 0 );
     this.updateClouds( dt );
+    this.taunts.update();
     this.drawHud();
   }
 
@@ -758,7 +802,7 @@ export class GameScene extends Phaser.Scene {
   // [ key, object, methods ]: effects the guest replays with the same arguments
   effectTargets() {
     return [
-      [ 'scene', this, [ 'boom', 'flashBanner', 'floatText', 'addBurnSpot', 'showScore' ]],
+      [ 'scene', this, [ 'boom', 'flashBanner', 'floatText', 'addBurnSpot', 'showScore', 'sayTaunt' ]],
       [ 'camera', this.cameras.main, [ 'shake' ]],
       [ 'sfx', sfx, [ 'gun', 'hit', 'rocket', 'thud', 'explosion', 'pickup', 'beep' ]],
       ...Object.entries( this.fx ).map(([ key, emitter ]) => [ key, emitter, [ 'explode' ]]),
@@ -805,6 +849,10 @@ export class GameScene extends Phaser.Scene {
   onNet( m ) {
     if ( m.t === 'in' ) {
       this.remoteQueue.push( m );
+
+    } else if ( m.t === 'taunt' ) {
+      // it comes from the other browser, so the voice and anger are checked
+      Number.isInteger( m.voice ) && VOICES[ m.voice ] && this.requestTaunt( 1, Math.min( 2, Math.max( 0, m.anger | 0 )), m.voice );
 
     } else if ( m.t === 'snap' ) {
       this.snap = m;
