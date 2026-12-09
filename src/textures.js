@@ -2,15 +2,6 @@ import { H, ZOOM, PLAYERS } from './config.js';
 
 const OUTLINE = '#1c1d2b';
 
-function rng( seed ) {
-  return () => {
-    seed |= 0; seed = ( seed + 0x6d2b79f5 ) | 0;
-    let t = Math.imul( seed ^ ( seed >>> 15 ), 1 | seed );
-    t = ( t + Math.imul( t ^ ( t >>> 7 ), 61 | t )) ^ t;
-    return (( t ^ ( t >>> 14 )) >>> 0 ) / 4294967296;
-  };
-}
-
 function make( scene, key, w, h, draw ) {
   if ( scene.textures.exists( key )) {
     return;
@@ -177,81 +168,6 @@ function drawSun( ctx, w ) {
   ctx.beginPath(); ctx.arc( c, c, 48, 0, Math.PI * 2 ); ctx.fill();
 }
 
-// central rock: 80×180 column on a 130×104 base
-function drawSpire( ctx, w, h ) {
-  const r = rng( 21 );
-  const rock = ( x, y, ww, hh, round ) => {
-    const g = ctx.createLinearGradient( x, 0, x + ww, 0 );
-    g.addColorStop( 0, '#6a2f27' );
-    g.addColorStop( 0.55, '#a5553b' );
-    g.addColorStop( 1, '#de9064' );
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.roundRect( x, y, ww, hh, round );
-    ctx.fill();
-  };
-  rock( 25, 0, 80, 190, [ 16, 22, 0, 0 ]);
-  rock( 0, 180, 130, 104, [ 26, 30, 0, 0 ]);
-
-  // rock layers
-  ctx.strokeStyle = 'rgba(70,25,18,0.45)';
-  ctx.lineWidth = 2;
-  for ( let y = 18; y < h; y += 15 + r() * 10 ) {
-    const inBase = y > 186;
-    const x0 = inBase ? 4 : 27, x1 = inBase ? 126 : 103;
-    ctx.beginPath();
-    ctx.moveTo( x0, y );
-    for ( let x = x0; x <= x1; x += 12 ) ctx.lineTo( x, y + ( r() - 0.5 ) * 4 );
-    ctx.stroke();
-  }
-
-  // lit edge and cracks
-  ctx.fillStyle = 'rgba(255,214,160,0.45)';
-  ctx.fillRect( 99, 14, 4, 166 );
-  ctx.fillRect( 124, 196, 4, 88 );
-  ctx.fillStyle = 'rgba(255,220,170,0.5)';
-  ctx.fillRect( 40, 2, 52, 3 );
-  ctx.fillRect( 18, 182, 94, 3 );
-  ctx.strokeStyle = 'rgba(50,18,14,0.6)';
-  ctx.lineWidth = 1.5;
-  for ( let i = 0; i < 7; i++ ) {
-    let x = 30 + r() * 70, y = r() * h;
-    ctx.beginPath(); ctx.moveTo( x, y );
-    for ( let k = 0; k < 4; k++ ) { x += ( r() - 0.5 ) * 10; y += 6 + r() * 8; ctx.lineTo( x, y ); }
-    ctx.stroke();
-  }
-
-  // scree at the base
-  for ( let i = 0; i < 9; i++ ) {
-    ctx.fillStyle = r() < 0.5 ? '#8c4630' : '#b4643f';
-    ctx.beginPath(); ctx.ellipse( 6 + r() * 118, h - 4 - r() * 6, 5 + r() * 6, 4 + r() * 3, 0, 0, Math.PI * 2 ); ctx.fill();
-  }
-}
-
-function drawBunker( ctx, w, h ) {
-  const g = ctx.createLinearGradient( 0, 0, 0, h );
-  g.addColorStop( 0, '#a9a49a' );
-  g.addColorStop( 1, '#6b675f' );
-  ctx.fillStyle = g;
-  ctx.beginPath(); ctx.roundRect( 0, 12, w, h - 12, [ 6, 6, 0, 0 ]); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.25)';
-  ctx.fillRect( 4, 13, w - 8, 2 );
-  ctx.fillStyle = '#1a1c24';
-  ctx.beginPath(); ctx.roundRect( 18, 26, w - 36, 9, 3 ); ctx.fill();
-  ctx.fillStyle = 'rgba(0,0,0,0.18)';
-  for ( let x = 30; x < w; x += 36 ) ctx.fillRect( x, 40, 2, h - 40 );
-
-  // sandbags
-  for ( let row = 0; row < 2; row++ ) {
-    const y = row === 0 ? 10 : 5;
-    for ( let x = 4 + row * 8; x < w - 12; x += 16 ) {
-      ctx.fillStyle = row ? '#c7ab7b' : '#b59768';
-      ctx.beginPath(); ctx.ellipse( x + 7, y, 8, 4.5, 0, 0, Math.PI * 2 ); ctx.fill();
-      ctx.strokeStyle = 'rgba(70,50,30,0.5)'; ctx.lineWidth = 1; ctx.stroke();
-    }
-  }
-}
-
 function drawCrate( ctx, w, h, kind ) {
   ctx.fillStyle = '#7a6440';
   ctx.strokeStyle = OUTLINE; ctx.lineWidth = 2;
@@ -300,8 +216,6 @@ export function makeTextures( scene ) {
   make( scene, 'tailrotor', 24, 24, ( ctx, w ) => drawTailRotor( ctx, w ));
   make( scene, 'sky', 1, H * ZOOM, drawSky );
   make( scene, 'sun', 400, 400, drawSun );
-  make( scene, 'spire', 130, 284, drawSpire );
-  make( scene, 'bunker', 140, 64, drawBunker );
   make( scene, 'crate-repair', 30, 26, ( ctx, w, h ) => drawCrate( ctx, w, h, 'repair' ));
   make( scene, 'crate-rockets', 30, 26, ( ctx, w, h ) => drawCrate( ctx, w, h, 'rockets' ));
   make( scene, 'chute', 56, 40, drawChute );

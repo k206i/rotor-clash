@@ -1,6 +1,7 @@
-import { W, H, STAMPS, MATERIALS, FIXED } from '../config.js';
+import { W, H, ZOOM, STAMPS, MATERIALS, FIXED } from '../config.js';
 
 const CELL = 2;
+const DOT = CELL * ZOOM;   // a cell in canvas px: tiles and pieces hold the art at full resolution
 const BLOCK = 8;
 const PER = BLOCK / CELL;
 const CRUMB = 4;   // bits this small, cut off from the rest, fall out
@@ -87,18 +88,13 @@ export class Terrain {
     for ( let y = 0; y < H; y += TILE_H ) {
       for ( let x = 0; x < W; x += TILE_W ) {
         const key = `terrain-${ this.tiles.length }`;
-        const tex = scene.textures.exists( key ) ? scene.textures.get( key ) : scene.textures.createCanvas( key, TILE_W, TILE_H );
-        scene.add.image( x, y, key ).setOrigin( 0 ).setDepth( 5 );
+        const tex = scene.textures.exists( key ) ? scene.textures.get( key ) : scene.textures.createCanvas( key, TILE_W * ZOOM, TILE_H * ZOOM );
+        scene.add.image( x, y, key ).setOrigin( 0 ).setScale( 1 / ZOOM ).setDepth( 5 );
         this.tiles.push({ x, y, tex });
       }
     }
 
     const n = this.cols * this.rows;
-    this.full = new Uint8Array( n );
-    this.fullColors = new Uint32Array( n );
-    this.fullSoft = new Float32Array( n );
-    STAMPS.forEach(( s ) => this.stamp( s ));
-
     // the ground and pads, and the cells right against them: the map stands on these
     this.fixed = new Uint8Array( n );
     for ( const s of FIXED ) {
@@ -106,6 +102,11 @@ export class Terrain {
         for ( let cx = Math.floor( s.x / CELL ); cx * CELL < s.x + s.w && cx < this.cols; cx++ ) this.fixed[ cy * this.cols + cx ] = 1;
       }
     }
+
+    this.full = new Uint8Array( n );
+    this.fullColors = new Uint32Array( n );
+    this.fullSoft = new Float32Array( n );
+    STAMPS.forEach(( s ) => this.stamp( s ));
 
     this.props = [];
     for ( let i = 0; i < n; i++ ) {
@@ -126,18 +127,23 @@ export class Terrain {
     this.reset();
   }
 
-  // the cells under a stamp's visible pixels take its material and colours
+  // the cells under a stamp's visible pixels take its material and colours,
+  // the art is in canvas px: each cell reads its DOT×DOT square
   stamp( s ) {
-    const source = this.scene.textures.get( s.tex );
-    const { width: w, height: h } = source.getSourceImage();
-    const data = source.getContext().getImageData( 0, 0, w, h ).data;
-    for ( let cy = Math.floor( s.y / CELL ); cy * CELL < s.y + h; cy++ ) {
-      for ( let cx = Math.floor( s.x / CELL ); cx * CELL < s.x + w; cx++ ) {
+    const img = this.scene.textures.get( s.tex ).getSourceImage();
+    const { width: w, height: h } = img;
+    const ctx = Object.assign( document.createElement( 'canvas' ), { width: w, height: h }).getContext( '2d' );
+    ctx.drawImage( img, 0, 0 );
+    const data = ctx.getImageData( 0, 0, w, h ).data;
+    const ox = s.x * ZOOM;
+    const oy = s.y * ZOOM;
+    for ( let cy = Math.floor( oy / DOT ); cy * DOT < oy + h; cy++ ) {
+      for ( let cx = Math.floor( ox / DOT ); cx * DOT < ox + w; cx++ ) {
         let alpha = 0;
         let color = 0;
-        for ( let k = 0; k < CELL * CELL; k++ ) {
-          const px = cx * CELL + ( k % CELL ) - s.x;
-          const py = cy * CELL + Math.floor( k / CELL ) - s.y;
+        for ( let k = 0; k < DOT * DOT; k++ ) {
+          const px = cx * DOT + ( k % DOT ) - ox;
+          const py = cy * DOT + Math.floor( k / DOT ) - oy;
           const p = ( py * w + px ) * 4;
           if ( px >= 0 && py >= 0 && px < w && py < h && data[ p + 3 ] > alpha ) {
             alpha = data[ p + 3 ];
@@ -146,8 +152,8 @@ export class Terrain {
         }
 
         // a cell with any visible pixel is solid, otherwise a thin edge could never be knocked out
-        if ( alpha > 0 ) {
-          const i = cy * this.cols + cx;
+        const i = cy * this.cols + cx;
+        if ( alpha > 0 && !this.fixed[ i ]) {
           this.full[ i ] = 1;
           this.fullColors[ i ] = color;
           this.fullSoft[ i ] = MATERIALS[ s.material ];
@@ -163,8 +169,10 @@ export class Terrain {
     this.pieceId = 0;
     for ( const t of this.tiles ) {
       const ctx = t.tex.getContext();
-      ctx.clearRect( 0, 0, TILE_W, TILE_H );
-      STAMPS.forEach(( s ) => ctx.drawImage( this.scene.textures.get( s.tex ).getSourceImage(), s.x - t.x, s.y - t.y ));
+      ctx.clearRect( 0, 0, TILE_W * ZOOM, TILE_H * ZOOM );
+      STAMPS.forEach(( s ) => ctx.drawImage( this.scene.textures.get( s.tex ).getSourceImage(), ( s.x - t.x ) * ZOOM, ( s.y - t.y ) * ZOOM ));
+      // a stamp may sit into the ground or a pad, that part is not the map and must not stay drawn
+      FIXED.forEach(( f ) => ctx.clearRect(( f.x - t.x ) * ZOOM, ( f.y - t.y ) * ZOOM, f.w * ZOOM, f.h * ZOOM ));
       t.tex.refresh();
     }
 
@@ -224,7 +232,7 @@ export class Terrain {
       const px = ( i % this.cols ) * CELL;
       const py = Math.floor( i / this.cols ) * CELL;
       const t = this.tileAt( px, py );
-      t.tex.getContext().clearRect( px - t.x, py - t.y, CELL, CELL );
+      t.tex.getContext().clearRect(( px - t.x ) * ZOOM, ( py - t.y ) * ZOOM, DOT, DOT );
       touched.add( t );
       return { x: px + CELL / 2, y: py + CELL / 2, color: this.colors[ i ] };
     });
@@ -289,13 +297,13 @@ export class Terrain {
     const key = `piece-${ this.pieceId }`;
     // left over when a battle was quit while it fell
     this.scene.textures.exists( key ) && this.scene.textures.remove( key );
-    const tex = this.scene.textures.createCanvas( key, ( Math.max( ...xs ) - c0 + 1 ) * CELL, ( Math.max( ...ys ) - r0 + 1 ) * CELL );
+    const tex = this.scene.textures.createCanvas( key, ( Math.max( ...xs ) - c0 + 1 ) * DOT, ( Math.max( ...ys ) - r0 + 1 ) * DOT );
     const ctx = tex.getContext();
     for ( const i of piece ) {
       const px = ( i % this.cols ) * CELL;
       const py = Math.floor( i / this.cols ) * CELL;
       const t = this.tileAt( px, py );
-      ctx.drawImage( t.tex.getSourceImage(), px - t.x, py - t.y, CELL, CELL, px - c0 * CELL, py - r0 * CELL, CELL, CELL );
+      ctx.drawImage( t.tex.getSourceImage(), ( px - t.x ) * ZOOM, ( py - t.y ) * ZOOM, DOT, DOT, ( px - c0 * CELL ) * ZOOM, ( py - r0 * CELL ) * ZOOM, DOT, DOT );
     }
 
     tex.refresh();
@@ -313,7 +321,7 @@ export class Terrain {
       top: r0 * CELL,
       fallen: 0,
       vy: 0,
-      image: this.scene.add.image( c0 * CELL, r0 * CELL, key ).setOrigin( 0 ).setDepth( 5 ),
+      image: this.scene.add.image( c0 * CELL, r0 * CELL, key ).setOrigin( 0 ).setScale( 1 / ZOOM ).setDepth( 5 ),
     });
     return [];
   }
@@ -359,16 +367,18 @@ export class Terrain {
     const img = p.tex.getSourceImage();
     const x = p.image.x;
     const y = p.top + p.rows * CELL;
+    const w = img.width / ZOOM;
+    const h = img.height / ZOOM;
     for ( const t of this.tiles ) {
-      if ( x < t.x + TILE_W && x + img.width > t.x && y < t.y + TILE_H && y + img.height > t.y ) {
-        t.tex.getContext().drawImage( img, x - t.x, y - t.y );
+      if ( x < t.x + TILE_W && x + w > t.x && y < t.y + TILE_H && y + h > t.y ) {
+        t.tex.getContext().drawImage( img, ( x - t.x ) * ZOOM, ( y - t.y ) * ZOOM );
         t.tex.refresh();
       }
     }
 
     this.forget( p );
     this.isDirty = true;
-    return { x: x + img.width / 2, y: y + img.height, size: cells.length, chips: this.loosen( cells ) };
+    return { x: x + w / 2, y: y + h, size: cells.length, chips: this.loosen( cells ) };
   }
 
   forget( p ) {

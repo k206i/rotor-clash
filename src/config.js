@@ -24,9 +24,9 @@ export const FIXED = SOLIDS.filter(( s ) => s.kind === 'ground' || s.kind === 'p
 
 // breakable parts of the map: a texture with its top left corner at x, y
 export const STAMPS = [
-  { tex: 'spire', x: 575, y: 380, material: 'rock' },
-  { tex: 'bunker', x: 300, y: 600, material: 'concrete' },
-  { tex: 'bunker', x: 840, y: 600, material: 'concrete' },
+  { tex: 'spire', x: 528, y: 406, material: 'rock' },
+  { tex: 'bunker', x: 300, y: 592, material: 'concrete' },
+  { tex: 'bunker', x: 840, y: 592, material: 'concrete' },
 ];
 
 // the share of a crater a hit digs out of each material, rock is 1

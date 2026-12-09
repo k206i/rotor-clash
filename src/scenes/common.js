@@ -62,7 +62,7 @@ export function addBackdrop( scene, isStatic = true ) {
     clouds.push( c );
   });
 
-  isStatic && STAMPS.forEach(( s ) => scene.add.image( s.x, s.y, s.tex ).setOrigin( 0 ).setDepth( 5 ));
+  isStatic && STAMPS.forEach(( s ) => art( scene, s.tex, s.x * ZOOM, s.y * ZOOM, 5 ));
 
   return ( dt ) => {
     for ( const c of clouds ) {
