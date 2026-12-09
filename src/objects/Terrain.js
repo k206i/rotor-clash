@@ -1,4 +1,4 @@
-import { W, H, STAMPS, MATERIALS } from '../config.js';
+import { W, H, STAMPS, MATERIALS, FIXED } from '../config.js';
 
 const CELL = 2;
 const BLOCK = 8;
@@ -6,6 +6,7 @@ const PER = BLOCK / CELL;
 const CRUMB = 4;   // bits this small, cut off from the rest, fall out
 const TILE_W = 256;
 const TILE_H = 240;
+const FALL = 900;   // px/s², pull on a piece that lost its footing
 const MAX_SOFT = Math.max( ...Object.values( MATERIALS ));
 
 // integer noise per cell: a crater comes out the same on both screens of an online match
@@ -92,11 +93,33 @@ export class Terrain {
       }
     }
 
-    this.full = new Uint8Array( this.cols * this.rows );
-    this.colors = new Uint32Array( this.full.length );
-    this.soft = new Float32Array( this.full.length );
+    const n = this.cols * this.rows;
+    this.full = new Uint8Array( n );
+    this.fullColors = new Uint32Array( n );
+    this.fullSoft = new Float32Array( n );
     STAMPS.forEach(( s ) => this.stamp( s ));
-    this.cells = new Uint8Array( this.full.length );
+
+    // the ground and pads, and the cells right against them: the map stands on these
+    this.fixed = new Uint8Array( n );
+    for ( const s of FIXED ) {
+      for ( let cy = Math.floor( s.y / CELL ); cy * CELL < s.y + s.h && cy < this.rows; cy++ ) {
+        for ( let cx = Math.floor( s.x / CELL ); cx * CELL < s.x + s.w && cx < this.cols; cx++ ) this.fixed[ cy * this.cols + cx ] = 1;
+      }
+    }
+
+    this.props = [];
+    for ( let i = 0; i < n; i++ ) {
+      !this.fixed[ i ] && this.around( i ).some(( j ) => this.fixed[ j ]) && this.props.push( i );
+    }
+
+    // cells, colours and materials move with fallen pieces, the full ones above stay as the map was
+    this.cells = new Uint8Array( n );
+    this.colors = new Uint32Array( n );
+    this.soft = new Float32Array( n );
+    // where each falling piece will land (its id + 1), so the next one lands on top, not inside
+    this.booked = new Int32Array( n );
+    this.seen = new Uint8Array( n );
+    this.pieces = [];
     this.blocks = new Uint8Array( this.bcols * this.brows );
     // kept as the same array: the colliders read it every frame
     this.zones = [];
@@ -126,8 +149,8 @@ export class Terrain {
         if ( alpha > 0 ) {
           const i = cy * this.cols + cx;
           this.full[ i ] = 1;
-          this.colors[ i ] = color;
-          this.soft[ i ] = MATERIALS[ s.material ];
+          this.fullColors[ i ] = color;
+          this.fullSoft[ i ] = MATERIALS[ s.material ];
         }
       }
     }
@@ -135,6 +158,9 @@ export class Terrain {
 
   // the whole map again, for a new round
   reset() {
+    this.pieces.forEach(( p ) => this.forget( p ));
+    this.pieces = [];
+    this.pieceId = 0;
     for ( const t of this.tiles ) {
       const ctx = t.tex.getContext();
       ctx.clearRect( 0, 0, TILE_W, TILE_H );
@@ -143,8 +169,11 @@ export class Terrain {
     }
 
     this.cells.set( this.full );
-    for ( let i = 0; i < this.blocks.length; i++ ) this.blocks[ i ] = this.isBlockSolid( i % this.bcols, Math.floor( i / this.bcols ));
-    this.rebuild();
+    this.colors.set( this.fullColors );
+    this.soft.set( this.fullSoft );
+    this.booked.fill( 0 );
+    this.isDirty = true;
+    this.update();
   }
 
   isBlockSolid( bx, by ) {
@@ -176,51 +205,175 @@ export class Terrain {
     return null;
   }
 
-  // knocks out the cells of a crater, returns them as { x, y, color } for the debris
+  // knocks out the cells of a crater, returns them and the crumbs it cut off as { x, y, color } for the debris
   dig( x, y, r ) {
     const gone = craterCells( x, y, r, this.soft, this.cols, this.rows ).filter(( i ) => this.cells[ i ]);
     if ( !gone.length ) {
       return [];
     }
 
-    gone.forEach(( i ) => { this.cells[ i ] = 0; });
-    // the ragged edge leaves specks hanging in the air: they fall out with the crater
-    for ( const i of gone.slice()) {
-      for ( const j of this.around( i )) {
-        const bit = this.cells[ j ] && this.island( j );
-        bit && bit.forEach(( k ) => { this.cells[ k ] = 0; gone.push( k ); });
-      }
-    }
+    const chips = this.erase( gone );
+    return chips.concat( this.loosen( gone ));
+  }
 
+  // takes cells off the grid and the tiles, returns them as { x, y, color } for the debris
+  erase( list ) {
     const touched = new Set();
-    const out = gone.map(( i ) => {
+    const out = list.map(( i ) => {
+      this.cells[ i ] = 0;
       const px = ( i % this.cols ) * CELL;
       const py = Math.floor( i / this.cols ) * CELL;
-      const t = this.tiles[ Math.floor( py / TILE_H ) * ( W / TILE_W ) + Math.floor( px / TILE_W )];
+      const t = this.tileAt( px, py );
       t.tex.getContext().clearRect( px - t.x, py - t.y, CELL, CELL );
       touched.add( t );
       return { x: px + CELL / 2, y: py + CELL / 2, color: this.colors[ i ] };
     });
     touched.forEach(( t ) => t.tex.refresh());
+    this.isDirty = true;
+    return out;
+  }
 
-    // a crumb can lie a few cells past the crater
-    const reach = r * 1.2 * MAX_SOFT + CRUMB * CELL;
-    const bx0 = Math.max( 0, Math.floor(( x - reach ) / BLOCK ));
-    const bx1 = Math.min( this.bcols - 1, Math.floor(( x + reach ) / BLOCK ));
-    const by0 = Math.max( 0, Math.floor(( y - reach ) / BLOCK ));
-    const by1 = Math.min( this.brows - 1, Math.floor(( y + reach ) / BLOCK ));
-    for ( let by = by0; by <= by1; by++ ) {
-      for ( let bx = bx0; bx <= bx1; bx++ ) {
-        const i = by * this.bcols + bx;
-        const isSolid = this.isBlockSolid( bx, by );
-        if ( isSolid !== this.blocks[ i ]) {
-          this.blocks[ i ] = isSolid;
-          this.isDirty = true;
+  tileAt( px, py ) {
+    return this.tiles[ Math.floor( py / TILE_H ) * ( W / TILE_W ) + Math.floor( px / TILE_W )];
+  }
+
+  // after the cells in `near` changed: what can't reach the ground or a pad any more falls,
+  // crumbs come back as { x, y, color } for the debris
+  loosen( near ) {
+    const seen = this.seen.fill( 0 );
+    const stack = this.props.filter(( i ) => this.cells[ i ]);
+    stack.forEach(( i ) => { seen[ i ] = 1; });
+    while ( stack.length ) {
+      for ( const j of this.around( stack.pop())) {
+        if ( this.cells[ j ] && !seen[ j ]) {
+          seen[ j ] = 1;
+          stack.push( j );
         }
       }
     }
 
-    return out;
+    // a loose piece touches a changed cell: its way to the ground went through it
+    const loose = [];
+    for ( const i of near ) {
+      for ( const s of [ i, ...this.around( i ) ]) {
+        if ( !this.cells[ s ] || seen[ s ]) {
+          continue;
+        }
+
+        const piece = [ s ];
+        seen[ s ] = 1;
+        for ( let k = 0; k < piece.length; k++ ) {
+          for ( const j of this.around( piece[ k ])) {
+            if ( this.cells[ j ] && !seen[ j ]) {
+              seen[ j ] = 1;
+              piece.push( j );
+            }
+          }
+        }
+
+        loose.push({ piece, bottom: Math.max( ...piece ) });
+      }
+    }
+
+    // the lowest piece goes first, the ones above it land on top
+    loose.sort(( a, b ) => b.bottom - a.bottom );
+    return loose.flatMap(({ piece }) => ( piece.length > CRUMB ? this.drop( piece ) : this.erase( piece )));
+  }
+
+  // cuts a piece out of the map into a picture that falls until it meets something
+  drop( piece ) {
+    const xs = piece.map(( i ) => i % this.cols );
+    const ys = piece.map(( i ) => Math.floor( i / this.cols ));
+    const c0 = Math.min( ...xs );
+    const r0 = Math.min( ...ys );
+    const key = `piece-${ this.pieceId }`;
+    // left over when a battle was quit while it fell
+    this.scene.textures.exists( key ) && this.scene.textures.remove( key );
+    const tex = this.scene.textures.createCanvas( key, ( Math.max( ...xs ) - c0 + 1 ) * CELL, ( Math.max( ...ys ) - r0 + 1 ) * CELL );
+    const ctx = tex.getContext();
+    for ( const i of piece ) {
+      const px = ( i % this.cols ) * CELL;
+      const py = Math.floor( i / this.cols ) * CELL;
+      const t = this.tileAt( px, py );
+      ctx.drawImage( t.tex.getSourceImage(), px - t.x, py - t.y, CELL, CELL, px - c0 * CELL, py - r0 * CELL, CELL, CELL );
+    }
+
+    tex.refresh();
+    this.erase( piece );
+    let rows = 0;
+    while ( piece.every(( i ) => this.isFree( i + ( rows + 1 ) * this.cols ))) rows++;
+    piece.forEach(( i ) => { this.booked[ i + rows * this.cols ] = this.pieceId + 1; });
+    this.pieces.push({
+      id: this.pieceId++,
+      tex,
+      cells: piece,
+      colors: piece.map(( i ) => this.colors[ i ]),
+      soft: piece.map(( i ) => this.soft[ i ]),
+      rows,
+      top: r0 * CELL,
+      fallen: 0,
+      vy: 0,
+      image: this.scene.add.image( c0 * CELL, r0 * CELL, key ).setOrigin( 0 ).setDepth( 5 ),
+    });
+    return [];
+  }
+
+  isFree( i ) {
+    return i < this.cells.length && !this.cells[ i ] && !this.fixed[ i ] && !this.booked[ i ];
+  }
+
+  // pieces in the air move on each screen by themselves, only the host lands them
+  fall( dt ) {
+    for ( const p of this.pieces ) {
+      p.vy += FALL * dt;
+      p.fallen = Math.min( p.rows * CELL, p.fallen + p.vy * dt );
+      p.image.y = p.top + p.fallen;
+    }
+  }
+
+  // ids of the pieces that reached their spot and don't wait for another piece to land under them
+  landed() {
+    return this.pieces.filter(( p ) => p.fallen === p.rows * CELL && p.cells.every(( i ) => {
+      const below = this.booked[ i + ( p.rows + 1 ) * this.cols ];
+      return !below || below === p.id + 1;
+    })).map(( p ) => p.id );
+  }
+
+  // a landed piece is part of the map again: it can be shot, it holds choppers, it can fall again
+  settle( id ) {
+    const p = this.pieces.find(( q ) => q.id === id );
+    if ( !p ) {
+      return null;
+    }
+
+    this.pieces.splice( this.pieces.indexOf( p ), 1 );
+    const cells = p.cells.map(( i, k ) => {
+      const j = i + p.rows * this.cols;
+      this.cells[ j ] = 1;
+      this.colors[ j ] = p.colors[ k ];
+      this.soft[ j ] = p.soft[ k ];
+      this.booked[ j ] = 0;
+      return j;
+    });
+
+    const img = p.tex.getSourceImage();
+    const x = p.image.x;
+    const y = p.top + p.rows * CELL;
+    for ( const t of this.tiles ) {
+      if ( x < t.x + TILE_W && x + img.width > t.x && y < t.y + TILE_H && y + img.height > t.y ) {
+        t.tex.getContext().drawImage( img, x - t.x, y - t.y );
+        t.tex.refresh();
+      }
+    }
+
+    this.forget( p );
+    this.isDirty = true;
+    return { x: x + img.width / 2, y: y + img.height, size: cells.length, chips: this.loosen( cells ) };
+  }
+
+  forget( p ) {
+    p.image.destroy();
+    this.scene.textures.remove( p.tex.key );
   }
 
   // the 4 cells sharing a side with cell i
@@ -229,33 +382,26 @@ export class Terrain {
     return [ i - this.cols, i + this.cols, cx > 0 ? i - 1 : -1, cx < this.cols - 1 ? i + 1 : -1 ];
   }
 
-  // the cells joined to cell i by their sides, or null once there are more than CRUMB of them
-  island( start ) {
-    const bit = [ start ];
-    for ( let k = 0; k < bit.length; k++ ) {
-      for ( const j of this.around( bit[ k ])) {
-        if ( !this.cells[ j ] || bit.includes( j )) {
-          continue;
-        }
+  // called between physics steps, never from inside a collision callback
+  update() {
+    if ( !this.isDirty ) {
+      return;
+    }
 
-        if ( bit.length === CRUMB ) {
-          return null;
-        }
-
-        bit.push( j );
+    this.isDirty = false;
+    let isChanged = false;
+    for ( let i = 0; i < this.blocks.length; i++ ) {
+      const isSolid = this.isBlockSolid( i % this.bcols, Math.floor( i / this.bcols ));
+      if ( isSolid !== this.blocks[ i ]) {
+        this.blocks[ i ] = isSolid;
+        isChanged = true;
       }
     }
 
-    return bit;
-  }
-
-  // called between physics steps, never from inside a collision callback
-  update() {
-    this.isDirty && this.rebuild();
+    isChanged && this.rebuild();
   }
 
   rebuild() {
-    this.isDirty = false;
     this.zones.forEach(( z ) => z.destroy());
     this.zones.length = 0;
     for ( const r of mergeBlocks( this.blocks, this.bcols, this.brows )) {

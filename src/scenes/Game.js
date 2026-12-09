@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { W, H, GROUND_Y, CEILING_Y, SOLIDS, PLAYERS, TUNE, KEYS } from '../config.js';
+import { W, H, GROUND_Y, CEILING_Y, SOLIDS, FIXED, PLAYERS, TUNE, KEYS } from '../config.js';
 import { Chopper, MUZZLE, LAUNCHER } from '../objects/Chopper.js';
 import { Terrain } from '../objects/Terrain.js';
 import { playerInput, onKey, pollPads, isTauntHeld } from '../input.js';
@@ -41,7 +41,7 @@ export class GameScene extends Phaser.Scene {
     this.terrain = new Terrain( this );
     this.updateClouds = addBackdrop( this, false );
     this.physics.world.setBounds( 0, CEILING_Y, W, H - CEILING_Y );
-    this.solids = SOLIDS.filter(( s ) => s.kind === 'ground' || s.kind === 'pad' ).map(( s ) => {
+    this.solids = FIXED.map(( s ) => {
       const z = this.add.zone( s.x + s.w / 2, s.y + s.h / 2, s.w, s.h );
       this.physics.add.existing( z, true );
       z.kind = s.kind;
@@ -201,7 +201,23 @@ export class GameScene extends Phaser.Scene {
 
   // an effect: the guest replays it and gets the same hole
   digTerrain( x, y, r ) {
-    for ( const c of this.terrain.dig( x, y, r )) {
+    this.emitChips( this.terrain.dig( x, y, r ));
+  }
+
+  // an effect: a falling piece lands and is part of the map again
+  settleTerrain( id ) {
+    const spot = this.terrain.settle( id );
+    if ( !spot ) {
+      return;
+    }
+
+    this.dust( spot.x, spot.y, Math.min( 12, 2 + Math.round( spot.size / 80 )));
+    sfx.thud(( spot.x / W ) * 1.6 - 0.8, Math.min( 1, 0.3 + spot.size / 1500 ));
+    this.emitChips( spot.chips );
+  }
+
+  emitChips( list ) {
+    for ( const c of list ) {
       if ( Math.random() < 0.5 ) {
         this.chipColor = c.color;
         this.fx.chips.emitParticleAt( c.x, c.y, 1 );
@@ -777,6 +793,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
+    this.terrain.landed().forEach(( id ) => this.settleTerrain( id ));
     this.terrain.update();
     this.updateCrates( dt );
     if ( this.state === 'fight' ) {
@@ -809,6 +826,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.burns = this.burns.filter(( s ) => s.t > 0 );
+    this.terrain.fall( dt );
     this.updateClouds( dt );
     this.taunts.update();
     this.drawHud();
@@ -853,7 +871,7 @@ export class GameScene extends Phaser.Scene {
   // [ key, object, methods ]: effects the guest replays with the same arguments
   effectTargets() {
     return [
-      [ 'scene', this, [ 'boom', 'flashBanner', 'floatText', 'addBurnSpot', 'showScore', 'sayTaunt', 'digTerrain', 'restoreTerrain' ]],
+      [ 'scene', this, [ 'boom', 'flashBanner', 'floatText', 'addBurnSpot', 'showScore', 'sayTaunt', 'digTerrain', 'settleTerrain', 'restoreTerrain' ]],
       [ 'camera', this.cameras.main, [ 'shake' ]],
       [ 'sfx', sfx, [ 'gun', 'hit', 'rocket', 'thud', 'explosion', 'pickup', 'beep' ]],
       ...Object.entries( this.fx ).map(([ key, emitter ]) => [ key, emitter, [ 'explode' ]]),

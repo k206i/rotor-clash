@@ -17,6 +17,9 @@ export const SOLIDS = [
 
 export const PADS = SOLIDS.filter(( s ) => s.kind === 'pad' );
 
+// what nothing can break: the terrain rests on it
+export const FIXED = SOLIDS.filter(( s ) => s.kind === 'ground' || s.kind === 'pad' );
+
 // breakable parts of the map: a texture with its top left corner at x, y
 export const STAMPS = [
   { tex: 'spire', x: 575, y: 380, material: 'rock' },
