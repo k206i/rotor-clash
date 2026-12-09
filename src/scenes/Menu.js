@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { W, PLAYERS, WINS_OPTIONS, KEYS } from '../config.js';
+import { W, ZOOM, PLAYERS, WINS_OPTIONS, KEYS } from '../config.js';
 import { makeChopperView } from '../objects/Chopper.js';
 import { onKey, pollPads, padCount, isTauntHeld } from '../input.js';
 import { sfx, VOICES, makePhrase } from '../sfx.js';
@@ -19,6 +19,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   create() {
+    this.cameras.main.setOrigin( 0 ).setZoom( ZOOM );
     this.modeIdx = this.registry.get( 'modeIdx' ) ?? 0;
     this.winsIdx = this.registry.get( 'winsIdx' ) ?? 0;
     this.updateClouds = addBackdrop( this );

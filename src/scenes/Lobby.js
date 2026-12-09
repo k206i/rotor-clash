@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { W, H, WINS_OPTIONS } from '../config.js';
+import { W, H, ZOOM, WINS_OPTIONS } from '../config.js';
 import { onKey, pollPads } from '../input.js';
 import { sfx } from '../sfx.js';
 import { net } from '../net.js';
@@ -29,6 +29,7 @@ export class LobbyScene extends Phaser.Scene {
   }
 
   create() {
+    this.cameras.main.setOrigin( 0 ).setZoom( ZOOM );
     this.wins = WINS_OPTIONS[ this.registry.get( 'winsIdx' ) ?? 0 ];
     this.pick = 0;
     this.code = '';

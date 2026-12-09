@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { W, H, GROUND_Y, CEILING_Y, SOLIDS, FIXED, PLAYERS, TUNE, KEYS } from '../config.js';
+import { W, H, ZOOM, GROUND_Y, CEILING_Y, SOLIDS, FIXED, PLAYERS, TUNE, KEYS } from '../config.js';
 import { Chopper, MUZZLE, LAUNCHER } from '../objects/Chopper.js';
 import { Terrain } from '../objects/Terrain.js';
 import { playerInput, onKey, pollPads, isTauntHeld } from '../input.js';
@@ -29,6 +29,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   create() {
+    this.cameras.main.setOrigin( 0 ).setZoom( ZOOM );
     this.state = 'countdown';
     this.score = [ 0, 0 ];
     this.round = 0;

@@ -1,5 +1,7 @@
 export const W = 1280;
 export const H = 720;
+// the canvas is ZOOM times the world, the cameras zoom in: text and lines stay sharp on Full HD
+export const ZOOM = 1.5;
 export const GROUND_Y = 664;
 export const CEILING_Y = 58;
 
@@ -7,8 +9,8 @@ export const CEILING_Y = 58;
 // the spire and bunkers are STAMPS in battle, their rects here only guide the bot
 export const SOLIDS = [
   { x: 0, y: GROUND_Y, w: W, h: H - GROUND_Y, kind: 'ground' },
-  { x: 40, y: 654, w: 140, h: 10, kind: 'pad' },
-  { x: 1100, y: 654, w: 140, h: 10, kind: 'pad' },
+  { x: 40, y: 644, w: 140, h: 20, kind: 'pad' },
+  { x: 1100, y: 644, w: 140, h: 20, kind: 'pad' },
   { x: 600, y: 380, w: 80, h: 180, kind: 'spire' },
   { x: 575, y: 560, w: 130, h: 104, kind: 'spire' },
   { x: 300, y: 600, w: 140, h: 64, kind: 'bunker' },
@@ -30,7 +32,7 @@ export const STAMPS = [
 // the share of a crater a hit digs out of each material, rock is 1
 export const MATERIALS = { rock: 1, concrete: 0.6 };
 
-export const SPAWN_Y = 654 - 18 - 1;
+export const SPAWN_Y = 644 - 18 - 1;
 
 export const PLAYERS = [
   {

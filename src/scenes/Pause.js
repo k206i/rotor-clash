@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { W, H } from '../config.js';
+import { W, H, ZOOM } from '../config.js';
 import { onKey, pollPads } from '../input.js';
 import { sfx } from '../sfx.js';
 import { text } from './common.js';
@@ -10,6 +10,7 @@ export class PauseScene extends Phaser.Scene {
   }
 
   create() {
+    this.cameras.main.setOrigin( 0 ).setZoom( ZOOM );
     const g = this.add.graphics();
     g.fillStyle( 0x0c0e18, 0.66 );
     g.fillRect( 0, 0, W, H );

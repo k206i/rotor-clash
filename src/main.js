@@ -2,7 +2,7 @@ import '@fontsource/russo-one/400.css';
 import '@fontsource/exo-2/500.css';
 import '@fontsource/exo-2/700.css';
 import Phaser from 'phaser';
-import { W, H } from './config.js';
+import { W, H, ZOOM } from './config.js';
 import { BootScene } from './scenes/Boot.js';
 import { MenuScene } from './scenes/Menu.js';
 import { GameScene } from './scenes/Game.js';
@@ -14,8 +14,8 @@ const game = new Phaser.Game({
   // one texture per batch: on software rendering (SwiftShader) Phaser 4 multi-texture batches lose sprite pieces
   render: { maxTextures: 1 },
   parent: 'game',
-  width: W,
-  height: H,
+  width: W * ZOOM,
+  height: H * ZOOM,
   backgroundColor: '#10131f',
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   dom: { createContainer: true },

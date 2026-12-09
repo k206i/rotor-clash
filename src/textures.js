@@ -1,4 +1,4 @@
-import { W, H, GROUND_Y, PLAYERS } from './config.js';
+import { H, ZOOM, PLAYERS } from './config.js';
 
 const OUTLINE = '#1c1d2b';
 
@@ -159,151 +159,22 @@ function drawTailRotor( ctx, w ) {
   ctx.beginPath(); ctx.arc( c, c, 2.2, 0, Math.PI * 2 ); ctx.fill();
 }
 
-function mesas( ctx, r, { base, minH, maxH, color, step = [ 70, 180 ], gap = 0.35 }) {
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo( 0, H );
-  ctx.lineTo( 0, base );
-  let x = -40;
-  while ( x < W + 60 ) {
-    const wdt = step[ 0 ] + r() * ( step[ 1 ] - step[ 0 ]);
-    if ( r() < gap ) {
-      const hh = 8 + r() * 24;
-      ctx.lineTo( x + wdt * 0.5, base - hh );
-      ctx.lineTo( x + wdt, base );
-
-    } else {
-      const top = base - ( minH + r() * ( maxH - minH ));
-      const slope = 14 + r() * 22;
-      ctx.lineTo( x + slope * 0.4, base - ( base - top ) * 0.55 );
-      ctx.lineTo( x + slope, top );
-      ctx.lineTo( x + wdt - slope, top + ( r() - 0.5 ) * 6 );
-      ctx.lineTo( x + wdt - slope * 0.4, base - ( base - top ) * 0.5 );
-      ctx.lineTo( x + wdt, base );
-    }
-
-    x += wdt;
-  }
-
-  ctx.lineTo( W, H );
-  ctx.closePath();
-  ctx.fill();
-}
-
-function drawBackground( ctx ) {
-  const r = rng( 7 );
-  const sky = ctx.createLinearGradient( 0, 0, 0, GROUND_Y );
-  sky.addColorStop( 0, '#1d3557' );
-  sky.addColorStop( 0.38, '#4f7fa8' );
-  sky.addColorStop( 0.7, '#e7b98a' );
-  sky.addColorStop( 1, '#f6d7a3' );
-  ctx.fillStyle = sky;
-  ctx.fillRect( 0, 0, W, H );
-
-  // stars up top
-  for ( let i = 0; i < 70; i++ ) {
-    const y = r() * 200;
-    ctx.fillStyle = `rgba(255,255,255,${ ( 0.5 - y / 400 ) * r() })`;
-    ctx.fillRect( r() * W, y, 1.5, 1.5 );
-  }
-
-  // sun
-  ctx.fillStyle = radial( ctx, 930, 500, 300, [[ 0, 'rgba(255,226,160,0.75)' ], [ 0.3, 'rgba(255,200,130,0.3)' ], [ 1, 'rgba(255,190,120,0)' ]]);
-  ctx.fillRect( 0, 0, W, H );
-  ctx.fillStyle = '#ffe9b5';
-  ctx.beginPath(); ctx.arc( 930, 500, 48, 0, Math.PI * 2 ); ctx.fill();
-
-  mesas( ctx, r, { base: 600, minH: 70, maxH: 170, color: 'rgba(196,130,140,0.55)', step: [ 120, 260 ] });
-  mesas( ctx, r, { base: 630, minH: 40, maxH: 120, color: '#a05e66', step: [ 90, 220 ], gap: 0.45 });
-  // horizon haze
-  const haze = ctx.createLinearGradient( 0, 540, 0, 650 );
-  haze.addColorStop( 0, 'rgba(246,215,163,0)' );
-  haze.addColorStop( 1, 'rgba(246,215,163,0.35)' );
-  ctx.fillStyle = haze; ctx.fillRect( 0, 540, W, 120 );
-  mesas( ctx, r, { base: GROUND_Y + 4, minH: 10, maxH: 46, color: '#6f3a47', step: [ 60, 140 ], gap: 0.6 });
-
-  // ground
-  const g = ctx.createLinearGradient( 0, GROUND_Y, 0, H );
-  g.addColorStop( 0, '#d9955a' );
-  g.addColorStop( 0.18, '#b8703f' );
-  g.addColorStop( 1, '#7a4127' );
+// the sky top down, stops as shares of the screen height
+function drawSky( ctx, w, h ) {
+  const g = ctx.createLinearGradient( 0, 0, 0, h );
+  [[ 0, '#002b80' ], [ 0.43, '#0064e2' ], [ 0.56, '#0779f8' ], [ 0.65, '#1d88fb' ], [ 0.74, '#519dfa' ],
+    [ 0.81, '#96b3f8' ], [ 0.85, '#b5bef6' ], [ 0.89, '#e4cdee' ]].forEach(([ t, c ]) => g.addColorStop( t, c ));
   ctx.fillStyle = g;
-  ctx.fillRect( 0, GROUND_Y, W, H - GROUND_Y );
-  ctx.fillStyle = '#efb377';
-  ctx.fillRect( 0, GROUND_Y, W, 3 );
-  ctx.strokeStyle = 'rgba(90,40,25,0.35)';
-  ctx.lineWidth = 2;
-  for ( let i = 0; i < 4; i++ ) {
-    const y = GROUND_Y + 14 + i * 11;
-    ctx.beginPath();
-    ctx.moveTo( 0, y );
-    for ( let x = 0; x <= W; x += 40 ) ctx.lineTo( x, y + Math.sin( x * 0.02 + i ) * 2.5 );
-    ctx.stroke();
-  }
-
-  for ( let i = 0; i < 90; i++ ) {
-    ctx.fillStyle = r() < 0.5 ? 'rgba(80,38,22,0.5)' : 'rgba(255,210,160,0.35)';
-    const s = 2 + r() * 4;
-    ctx.beginPath(); ctx.ellipse( r() * W, GROUND_Y + 8 + r() * 48, s, s * 0.6, 0, 0, Math.PI * 2 ); ctx.fill();
-  }
-
-  // bushes
-  for ( let i = 0; i < 26; i++ ) {
-    const x = r() * W;
-    if (( x > 30 && x < 190 ) || ( x > 1090 && x < 1250 )) {
-      continue;
-    }
-
-    ctx.fillStyle = r() < 0.5 ? '#5d5b2c' : '#77733a';
-    for ( let k = 0; k < 5; k++ ) {
-      ctx.beginPath();
-      ctx.ellipse( x + ( k - 2 ) * 4, GROUND_Y - 2 - r() * 3, 4, 6 + r() * 3, ( k - 2 ) * 0.3, 0, Math.PI * 2 );
-      ctx.fill();
-    }
-  }
-
-  drawPad( ctx, 40, 654 );
-  drawPad( ctx, 1100, 654 );
-  drawWindsock( ctx, 206, 1 );
-  drawWindsock( ctx, 1074, -1 );
+  ctx.fillRect( 0, 0, w, h );
 }
 
-function drawPad( ctx, x, y ) {
-  ctx.fillStyle = '#9b958c';
-  ctx.fillRect( x, y, 140, 10 );
-  ctx.fillStyle = '#c9c2b6';
-  ctx.fillRect( x, y, 140, 2 );
-  ctx.save();
-  ctx.beginPath(); ctx.rect( x, y + 3, 140, 6 ); ctx.clip();
-  for ( let i = -2; i < 24; i++ ) {
-    ctx.fillStyle = i % 2 ? '#242530' : '#f2c230';
-    ctx.beginPath();
-    ctx.moveTo( x + i * 7, y + 9 ); ctx.lineTo( x + i * 7 + 7, y + 9 );
-    ctx.lineTo( x + i * 7 + 13, y + 3 ); ctx.lineTo( x + i * 7 + 6, y + 3 );
-    ctx.fill();
-  }
-
-  ctx.restore();
-  ctx.fillStyle = '#ff5b4a';
-  ctx.beginPath(); ctx.arc( x + 4, y - 2, 3, 0, Math.PI * 2 ); ctx.fill();
-  ctx.fillStyle = '#62f08a';
-  ctx.beginPath(); ctx.arc( x + 136, y - 2, 3, 0, Math.PI * 2 ); ctx.fill();
-}
-
-function drawWindsock( ctx, x, dir ) {
-  ctx.strokeStyle = '#3a3b46'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo( x, GROUND_Y ); ctx.lineTo( x, GROUND_Y - 62 ); ctx.stroke();
-  for ( let i = 0; i < 4; i++ ) {
-    ctx.fillStyle = i % 2 ? '#f4f1e8' : '#f26b3a';
-    const x0 = x + dir * ( i * 9 ), x1 = x + dir * (( i + 1 ) * 9 );
-    const h0 = 9 - i * 1.4, h1 = 9 - ( i + 1 ) * 1.4;
-    ctx.beginPath();
-    ctx.moveTo( x0, GROUND_Y - 60 - h0 / 2 + i * 1.5 );
-    ctx.lineTo( x1, GROUND_Y - 60 - h1 / 2 + ( i + 1 ) * 1.5 );
-    ctx.lineTo( x1, GROUND_Y - 60 + h1 / 2 + ( i + 1 ) * 1.5 );
-    ctx.lineTo( x0, GROUND_Y - 60 + h0 / 2 + i * 1.5 );
-    ctx.fill();
-  }
+// the setting sun in canvas px: a pale disc in a warm glow
+function drawSun( ctx, w ) {
+  const c = w / 2;
+  ctx.fillStyle = radial( ctx, c, c, c, [[ 0.24, 'rgba(255,205,150,0.9)' ], [ 0.4, 'rgba(255,190,170,0.5)' ], [ 0.65, 'rgba(255,190,205,0.2)' ], [ 1, 'rgba(255,190,220,0)' ]]);
+  ctx.fillRect( 0, 0, w, w );
+  ctx.fillStyle = '#fdf9c4';
+  ctx.beginPath(); ctx.arc( c, c, 48, 0, Math.PI * 2 ); ctx.fill();
 }
 
 // central rock: 80×180 column on a 130×104 base
@@ -381,41 +252,6 @@ function drawBunker( ctx, w, h ) {
   }
 }
 
-// flat-bottomed cumulus: a union of circles lit from above by the sunset
-function drawCloud( ctx, w, h, seed ) {
-  const r = rng( seed );
-  const base = h - 8;
-  const n = 5 + Math.floor( r() * 3 );
-  const blobs = [];
-  for ( let i = 0; i < n; i++ ) {
-    const t = ( i + 0.5 ) / n;
-    const rr = 14 + ( 1 - Math.abs( t - 0.5 ) * 1.6 ) * ( 16 + r() * 14 );
-    blobs.push({ x: 26 + t * ( w - 52 ), y: base - rr * 0.6, r: rr });
-  }
-
-  const shape = ( dx = 0, dy = 0, k = 1 ) => {
-    ctx.beginPath();
-    blobs.forEach(( b ) => {
-      ctx.moveTo( b.x + dx + b.r * k, b.y + dy );
-      ctx.arc( b.x + dx, b.y + dy, b.r * k, 0, Math.PI * 2 );
-    });
-    ctx.rect( blobs[ 0 ].x, base - 18, blobs[ n - 1 ].x - blobs[ 0 ].x, 18 );
-  };
-  ctx.save();
-  ctx.beginPath(); ctx.rect( 0, 0, w, base ); ctx.clip();
-  const g = ctx.createLinearGradient( 0, base - 70, 0, base );
-  g.addColorStop( 0, '#fff3e4' );
-  g.addColorStop( 0.6, '#f9d6bd' );
-  g.addColorStop( 1, '#e7a99a' );
-  ctx.fillStyle = g;
-  shape(); ctx.fill();
-  // light caps on top
-  ctx.globalCompositeOperation = 'source-atop';
-  ctx.fillStyle = 'rgba(255,255,255,0.5)';
-  shape( -3, -5, 0.72 ); ctx.fill();
-  ctx.restore();
-}
-
 function drawCrate( ctx, w, h, kind ) {
   ctx.fillStyle = '#7a6440';
   ctx.strokeStyle = OUTLINE; ctx.lineWidth = 2;
@@ -462,10 +298,10 @@ export function makeTextures( scene ) {
   make( scene, 'rotordisc', 150, 10, drawRotorDisc );
   make( scene, 'blade', 132, 5, drawBlade );
   make( scene, 'tailrotor', 24, 24, ( ctx, w ) => drawTailRotor( ctx, w ));
-  make( scene, 'bg', W, H, drawBackground );
+  make( scene, 'sky', 1, H * ZOOM, drawSky );
+  make( scene, 'sun', 400, 400, drawSun );
   make( scene, 'spire', 130, 284, drawSpire );
   make( scene, 'bunker', 140, 64, drawBunker );
-  [ 0, 1, 2 ].forEach(( i ) => make( scene, `cloud${ i }`, 260, 90, ( ctx, w, h ) => drawCloud( ctx, w, h, 100 + i * 17 )));
   make( scene, 'crate-repair', 30, 26, ( ctx, w, h ) => drawCrate( ctx, w, h, 'repair' ));
   make( scene, 'crate-rockets', 30, 26, ( ctx, w, h ) => drawCrate( ctx, w, h, 'rockets' ));
   make( scene, 'chute', 56, 40, drawChute );
