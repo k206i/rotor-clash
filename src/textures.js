@@ -168,47 +168,6 @@ function drawSun( ctx, w ) {
   ctx.beginPath(); ctx.arc( c, c, 48, 0, Math.PI * 2 ); ctx.fill();
 }
 
-function drawCrate( ctx, w, h, kind ) {
-  ctx.fillStyle = '#7a6440';
-  ctx.strokeStyle = OUTLINE; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.roundRect( 1, 1, w - 2, h - 2, 3 ); ctx.fill(); ctx.stroke();
-  ctx.strokeStyle = 'rgba(40,25,10,0.5)'; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo( 2, h / 2 ); ctx.lineTo( w - 2, h / 2 ); ctx.stroke();
-  ctx.fillStyle = kind === 'repair' ? '#f4f1e8' : '#3d4a2a';
-  ctx.beginPath(); ctx.roundRect( 7, 5, w - 14, h - 10, 2 ); ctx.fill();
-  if ( kind === 'repair' ) {
-    ctx.fillStyle = '#e23b3b';
-    ctx.fillRect( w / 2 - 2.5, 7, 5, h - 14 );
-    ctx.fillRect( w / 2 - 7, h / 2 - 2.5, 14, 5 );
-
-  } else {
-    ctx.fillStyle = '#f2c230';
-    ctx.beginPath();
-    ctx.moveTo( w / 2 + 8, h / 2 ); ctx.lineTo( w / 2 + 3, h / 2 - 3 ); ctx.lineTo( w / 2 - 7, h / 2 - 3 );
-    ctx.lineTo( w / 2 - 9, h / 2 - 6 ); ctx.lineTo( w / 2 - 9, h / 2 + 6 ); ctx.lineTo( w / 2 - 7, h / 2 + 3 );
-    ctx.lineTo( w / 2 + 3, h / 2 + 3 );
-    ctx.closePath(); ctx.fill();
-  }
-}
-
-function drawChute( ctx, w, h ) {
-  ctx.strokeStyle = 'rgba(40,40,50,0.7)'; ctx.lineWidth = 1;
-  ctx.beginPath();
-  for ( const x of [ 4, w / 2 - 8, w / 2 + 8, w - 4 ]) { ctx.moveTo( x, 14 ); ctx.lineTo( w / 2, h ); }
-  ctx.stroke();
-  const segs = 5;
-  for ( let i = 0; i < segs; i++ ) {
-    ctx.fillStyle = i % 2 ? '#f4f1e8' : '#ef6a3a';
-    ctx.beginPath();
-    ctx.moveTo( w / 2, 16 );
-    ctx.ellipse( w / 2, 16, w / 2 - 1, 14, 0, Math.PI + ( i / segs ) * Math.PI, Math.PI + (( i + 1 ) / segs ) * Math.PI );
-    ctx.closePath(); ctx.fill();
-  }
-
-  ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.ellipse( w / 2, 16, w / 2 - 1, 14, 0, Math.PI, Math.PI * 2 ); ctx.closePath(); ctx.stroke();
-}
-
 export function makeTextures( scene ) {
   PLAYERS.forEach(( p ) => make( scene, p.tex, 104, 48, ( ctx ) => drawHeli( ctx, p )));
   make( scene, 'rotordisc', 150, 10, drawRotorDisc );
@@ -216,9 +175,6 @@ export function makeTextures( scene ) {
   make( scene, 'tailrotor', 24, 24, ( ctx, w ) => drawTailRotor( ctx, w ));
   make( scene, 'sky', 1, H * ZOOM, drawSky );
   make( scene, 'sun', 400, 400, drawSun );
-  make( scene, 'crate-repair', 30, 26, ( ctx, w, h ) => drawCrate( ctx, w, h, 'repair' ));
-  make( scene, 'crate-rockets', 30, 26, ( ctx, w, h ) => drawCrate( ctx, w, h, 'rockets' ));
-  make( scene, 'chute', 56, 40, drawChute );
   make( scene, 'chip', 2, 2, ( ctx ) => {
     ctx.fillStyle = '#fff';
     ctx.fillRect( 0, 0, 2, 2 );

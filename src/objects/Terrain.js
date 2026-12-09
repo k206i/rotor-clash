@@ -89,7 +89,8 @@ export class Terrain {
       for ( let x = 0; x < W; x += TILE_W ) {
         const key = `terrain-${ this.tiles.length }`;
         const tex = scene.textures.exists( key ) ? scene.textures.get( key ) : scene.textures.createCanvas( key, TILE_W * ZOOM, TILE_H * ZOOM );
-        scene.add.image( x, y, key ).setOrigin( 0 ).setScale( 1 / ZOOM ).setDepth( 5 );
+        // between the mountains and the ground
+        scene.add.image( x, y, key ).setOrigin( 0 ).setScale( 1 / ZOOM ).setDepth( 2.5 );
         this.tiles.push({ x, y, tex });
       }
     }
@@ -321,7 +322,7 @@ export class Terrain {
       top: r0 * CELL,
       fallen: 0,
       vy: 0,
-      image: this.scene.add.image( c0 * CELL, r0 * CELL, key ).setOrigin( 0 ).setScale( 1 / ZOOM ).setDepth( 5 ),
+      image: this.scene.add.image( c0 * CELL, r0 * CELL, key ).setOrigin( 0 ).setScale( 1 / ZOOM ).setDepth( 2.5 ),
     });
     return [];
   }

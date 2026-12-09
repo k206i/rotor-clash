@@ -6,15 +6,13 @@ export const GROUND_Y = 664;
 export const CEILING_Y = 58;
 
 // rectangles that choppers, bullets and rockets crash into,
-// the spire and bunkers are STAMPS in battle, their rects here only guide the bot
+// the spire is a STAMP in battle, its rects here only guide the bot
 export const SOLIDS = [
   { x: 0, y: GROUND_Y, w: W, h: H - GROUND_Y, kind: 'ground' },
   { x: 40, y: 644, w: 140, h: 20, kind: 'pad' },
   { x: 1100, y: 644, w: 140, h: 20, kind: 'pad' },
   { x: 600, y: 380, w: 80, h: 180, kind: 'spire' },
   { x: 575, y: 560, w: 130, h: 104, kind: 'spire' },
-  { x: 300, y: 600, w: 140, h: 64, kind: 'bunker' },
-  { x: 840, y: 600, w: 140, h: 64, kind: 'bunker' },
 ];
 
 export const PADS = SOLIDS.filter(( s ) => s.kind === 'pad' );
@@ -22,11 +20,16 @@ export const PADS = SOLIDS.filter(( s ) => s.kind === 'pad' );
 // what nothing can break: the terrain rests on it
 export const FIXED = SOLIDS.filter(( s ) => s.kind === 'ground' || s.kind === 'pad' );
 
-// breakable parts of the map: a texture with its top left corner at x, y
+// breakable parts of the map: a texture with its top left corner at x, y,
+// sunk till their bottom outline hides behind the ground, or they seem to float
 export const STAMPS = [
-  { tex: 'spire', x: 528, y: 406, material: 'rock' },
-  { tex: 'bunker', x: 300, y: 592, material: 'concrete' },
-  { tex: 'bunker', x: 840, y: 592, material: 'concrete' },
+  { tex: 'spire', x: 528, y: 410, material: 'rock' },
+];
+
+// pines on the ground, x is the trunk: a hit or a chopper fells them till the next round
+export const TREES = [
+  { tex: 'pine-1', x: 330 }, { tex: 'pine-2', x: 398 },
+  { tex: 'pine-2', x: 882 }, { tex: 'pine-1', x: 950 },
 ];
 
 // the share of a crater a hit digs out of each material, rock is 1

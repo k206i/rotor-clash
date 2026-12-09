@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { W, H, ZOOM, GROUND_Y, CEILING_Y, SOLIDS, FIXED, PLAYERS, TUNE, KEYS } from '../config.js';
 import { Chopper, MUZZLE, LAUNCHER } from '../objects/Chopper.js';
 import { Terrain } from '../objects/Terrain.js';
+import { Trees } from '../objects/Trees.js';
 import { playerInput, onKey, pollPads, isTauntHeld } from '../input.js';
 import { sfx, VOICES, makePhrase } from '../sfx.js';
 import { Bot } from '../ai.js';
@@ -40,6 +41,7 @@ export class GameScene extends Phaser.Scene {
     this.escAt = -Infinity;
 
     this.terrain = new Terrain( this );
+    this.trees = new Trees( this );
     this.updateClouds = addBackdrop( this, false );
     this.physics.world.setBounds( 0, CEILING_Y, W, H - CEILING_Y );
     this.solids = FIXED.map(( s ) => {
@@ -229,6 +231,20 @@ export class GameScene extends Phaser.Scene {
   // an effect: the map is whole again for a new round
   restoreTerrain() {
     this.terrain.reset();
+    this.trees.reset();
+  }
+
+  // an effect: a hit or a bump fells a tree, only the host lands it
+  fellTree( i, dir ) {
+    this.trees.fell( i, dir, () => this.mode !== 'guest' && this.treeLanded( i ));
+  }
+
+  // an effect: a felled tree hits the ground
+  treeLanded( i ) {
+    const t = this.trees.list[ i ];
+    const x = t.x + Math.sign( t.img.angle ) * t.img.displayHeight * 0.6;
+    this.dust( x, GROUND_Y, 6 );
+    sfx.thud(( x / W ) * 1.6 - 0.8, 0.5 );
   }
 
   fireBullet( c ) {
@@ -348,6 +364,7 @@ export class GameScene extends Phaser.Scene {
     this.boom( x, y, 0.75 );
     this.digTerrain( x, y, TUNE.rock.rocket );
     this.digTerrain( x + r.dir.x * TUNE.rock.pierce, y + r.dir.y * TUNE.rock.pierce, TUNE.rock.rocket );
+    this.trees.near( x, y, R.splash * 0.6 ).forEach(( i ) => this.fellTree( i, Math.sign( this.trees.list[ i ].x - x ) || 1 ));
   }
 
   onRam() {
@@ -399,10 +416,10 @@ export class GameScene extends Phaser.Scene {
     c.landed = false;
     c.life = C.life;
     c.sway = Math.random() * 6;
-    c.setDepth( 6 );
+    c.setScale( 1 / ZOOM ).setDepth( 6 );
     c.body.setAllowGravity( false );
     c.body.setVelocity( 0, C.fallSpeed );
-    c.chute = this.add.image( x, -40, 'chute' ).setOrigin( 0.5, 1 ).setDepth( 6 );
+    c.chute = this.add.image( x, -40, 'chute' ).setOrigin( 0.5, 1 ).setScale( 1 / ZOOM ).setDepth( 6 );
   }
 
   removeCrate( c ) {
@@ -748,6 +765,10 @@ export class GameScene extends Phaser.Scene {
 
     a.update( dt, inA, locked );
     b.update( dt, inB, locked );
+    for ( const c of this.choppers ) {
+      const tree = c.alive ? this.trees.touching( c.hit.getBounds()) : -1;
+      tree >= 0 && this.fellTree( tree, Math.sign( this.trees.list[ tree ].x - c.x ) || 1 );
+    }
 
     for ( const blt of this.bullets.getChildren()) {
       if ( !blt.active ) {
@@ -761,11 +782,16 @@ export class GameScene extends Phaser.Scene {
       }
 
       const hit = this.terrain.hitAlong( blt.lastX, blt.lastY, blt.x, blt.y );
+      const tree = hit ? -1 : this.trees.hitAlong( blt.lastX, blt.lastY, blt.x, blt.y );
       blt.lastX = blt.x;
       blt.lastY = blt.y;
       if ( hit ) {
         this.onBulletWall( blt );
         this.digTerrain( hit.x, hit.y, TUNE.rock.bullet );
+
+      } else if ( tree >= 0 ) {
+        this.fellTree( tree, Math.sign( blt.body.velocity.x ) || 1 );
+        this.onBulletWall( blt );
       }
     }
 
@@ -780,13 +806,14 @@ export class GameScene extends Phaser.Scene {
       r.body.setVelocity( r.dir.x * r.speed, r.dir.y * r.speed );
       this.rocketTrail( r.x, r.y, r.dir.x, r.dir.y );
       const hit = this.terrain.hitAlong( r.lastX, r.lastY, r.x, r.y );
+      const isTree = !hit && this.trees.hitAlong( r.lastX, r.lastY, r.x, r.y ) >= 0;
       r.lastX = r.x;
       r.lastY = r.y;
       if ( hit ) {
         r.setPosition( hit.x, hit.y );
         this.explodeRocket( r, null );
 
-      } else if ( r.y > H ) {
+      } else if ( isTree || r.y > H ) {
         this.explodeRocket( r, null );
 
       } else if ( r.life <= 0 || r.x < -60 || r.x > W + 60 || r.y < -60 ) {
@@ -872,7 +899,7 @@ export class GameScene extends Phaser.Scene {
   // [ key, object, methods ]: effects the guest replays with the same arguments
   effectTargets() {
     return [
-      [ 'scene', this, [ 'boom', 'flashBanner', 'floatText', 'addBurnSpot', 'showScore', 'sayTaunt', 'digTerrain', 'settleTerrain', 'restoreTerrain' ]],
+      [ 'scene', this, [ 'boom', 'flashBanner', 'floatText', 'addBurnSpot', 'showScore', 'sayTaunt', 'digTerrain', 'settleTerrain', 'restoreTerrain', 'fellTree', 'treeLanded' ]],
       [ 'camera', this.cameras.main, [ 'shake' ]],
       [ 'sfx', sfx, [ 'gun', 'hit', 'rocket', 'thud', 'explosion', 'pickup', 'beep' ]],
       ...Object.entries( this.fx ).map(([ key, emitter ]) => [ key, emitter, [ 'explode' ]]),
@@ -1039,8 +1066,8 @@ export class GameScene extends Phaser.Scene {
       seen.add( id );
       let c = this.guestCrates.get( id );
       if ( !c ) {
-        c = this.add.image( x, y, `crate-${ kind }` ).setDepth( 6 );
-        c.chute = chuteRot === null ? null : this.add.image( x, y - 10, 'chute' ).setOrigin( 0.5, 1 ).setDepth( 6 );
+        c = this.add.image( x, y, `crate-${ kind }` ).setScale( 1 / ZOOM ).setDepth( 6 );
+        c.chute = chuteRot === null ? null : this.add.image( x, y - 10, 'chute' ).setOrigin( 0.5, 1 ).setScale( 1 / ZOOM ).setDepth( 6 );
         this.guestCrates.set( id, c );
       }
 

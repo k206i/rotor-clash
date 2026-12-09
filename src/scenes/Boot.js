@@ -3,7 +3,8 @@ import { makeTextures } from '../textures.js';
 
 const ART = [
   'background', 'ground', 'pad', 'windsock', 'cloud-1', 'cloud-2', 'cloud-3',
-  'bush-1', 'bush-2', 'bush-3', 'rock-1', 'rock-2', 'rock-3', 'spire', 'bunker',
+  'bush-1', 'bush-2', 'bush-3', 'rock-1', 'rock-2', 'rock-3', 'spire',
+  'crate-repair', 'crate-rockets', 'chute', 'pine-1', 'pine-2',
 ];
 
 export class BootScene extends Phaser.Scene {

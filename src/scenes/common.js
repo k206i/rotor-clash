@@ -1,4 +1,5 @@
 import { W, H, ZOOM, GROUND_Y, PADS, STAMPS } from '../config.js';
+import { Trees } from '../objects/Trees.js';
 
 // key and left edge in world px, kept even so the art starts on a whole canvas pixel
 const DECOR = [
@@ -43,8 +44,8 @@ export function addBackdrop( scene, isStatic = true ) {
   // the mountains span the screen width, the ground hides their foot
   const mountains = scene.add.image( 0, H, 'background' ).setOrigin( 0, 1 ).setDepth( 2 );
   mountains.setScale( W / mountains.width );
-  // the grass line is 32 px below the top of the ground art
-  art( scene, 'ground', 0, ground - 32, 2 );
+  // the grass line is 32 px below the top of the ground art, the grass hides the foot of the rock behind
+  art( scene, 'ground', 0, ground - 32, 3 );
   // the deck is 15 px below the top of the pad art, the lamps stick up
   PADS.forEach(( p ) => art( scene, 'pad', p.x * ZOOM, p.y * ZOOM - 15, 3 ));
   // the pole stands 21 px from the left edge of the windsock art
@@ -62,7 +63,10 @@ export function addBackdrop( scene, isStatic = true ) {
     clouds.push( c );
   });
 
-  isStatic && STAMPS.forEach(( s ) => art( scene, s.tex, s.x * ZOOM, s.y * ZOOM, 5 ));
+  if ( isStatic ) {
+    STAMPS.forEach(( s ) => art( scene, s.tex, s.x * ZOOM, s.y * ZOOM, 2.5 ));
+    new Trees( scene );
+  }
 
   return ( dt ) => {
     for ( const c of clouds ) {
