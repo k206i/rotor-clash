@@ -1,4 +1,4 @@
-import { W, SOLIDS } from '../config.js';
+import { W, STAMPS } from '../config.js';
 
 export const FONT_TITLE = '"Russo One", "Arial Black", sans-serif';
 export const FONT_UI = '"Exo 2", "Segoe UI", Arial, sans-serif';
@@ -24,8 +24,8 @@ export function text( scene, x, y, str, size, opts = {}) {
   return t;
 }
 
-// returns a function that animates the clouds
-export function addBackdrop( scene ) {
+// returns a function that animates the clouds, isStatic: false when the battle draws the map as breakable terrain
+export function addBackdrop( scene, isStatic = true ) {
   scene.add.image( 0, 0, 'bg' ).setOrigin( 0 ).setDepth( 0 );
   const clouds = [];
   const rows = [[ 110, 0.95 ], [ 190, 0.8 ], [ 260, 0.7 ], [ 150, 0.6 ], [ 300, 0.85 ]];
@@ -36,11 +36,7 @@ export function addBackdrop( scene ) {
     clouds.push( c );
   });
 
-  const spire = SOLIDS.find(( s ) => s.kind === 'spire' );
-  scene.add.image( 575, spire.y, 'spire' ).setOrigin( 0 ).setDepth( 5 );
-  SOLIDS.filter(( s ) => s.kind === 'bunker' ).forEach(( s ) => {
-    scene.add.image( s.x, s.y, 'bunker' ).setOrigin( 0 ).setDepth( 5 );
-  });
+  isStatic && STAMPS.forEach(( s ) => scene.add.image( s.x, s.y, s.tex ).setOrigin( 0 ).setDepth( 5 ));
 
   return ( dt ) => {
     for ( const c of clouds ) {

@@ -5,6 +5,7 @@ import { onKey, pollPads, padCount, isTauntHeld } from '../input.js';
 import { sfx, VOICES, makePhrase } from '../sfx.js';
 import { addBackdrop, text, FONT_UI } from './common.js';
 import { Taunts, pickVoice } from './taunt.js';
+import { version } from '../../package.json';
 
 const MODES = [
   { id: 'online', label: 'Игра по сети' },
@@ -52,6 +53,7 @@ export class MenuScene extends Phaser.Scene {
     this.hint = text( this, W / 2, 652, 'Enter или Пробел — в бой', 24, { origin: [ 0.5, 0.5 ], depth: 40, color: '#ffe08a', bold: true });
     this.tweens.add({ targets: this.hint, alpha: 0.5, duration: 700, yoyo: true, repeat: -1 });
     this.footer = text( this, W / 2, 692, '', 15, { origin: [ 0.5, 0.5 ], depth: 40, color: '#d8d0e4' });
+    text( this, 14, 706, version, 13, { origin: [ 0, 1 ], depth: 40, color: '#a89fb8' });
 
     this.refresh();
     this.offKey = onKey(( code, e ) => this.onKey( code, e ));

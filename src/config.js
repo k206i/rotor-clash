@@ -3,7 +3,8 @@ export const H = 720;
 export const GROUND_Y = 664;
 export const CEILING_Y = 58;
 
-// rectangles that choppers, bullets and rockets crash into
+// rectangles that choppers, bullets and rockets crash into,
+// the spire and bunkers are STAMPS in battle, their rects here only guide the bot
 export const SOLIDS = [
   { x: 0, y: GROUND_Y, w: W, h: H - GROUND_Y, kind: 'ground' },
   { x: 40, y: 654, w: 140, h: 10, kind: 'pad' },
@@ -15,6 +16,16 @@ export const SOLIDS = [
 ];
 
 export const PADS = SOLIDS.filter(( s ) => s.kind === 'pad' );
+
+// breakable parts of the map: a texture with its top left corner at x, y
+export const STAMPS = [
+  { tex: 'spire', x: 575, y: 380, material: 'rock' },
+  { tex: 'bunker', x: 300, y: 600, material: 'concrete' },
+  { tex: 'bunker', x: 840, y: 600, material: 'concrete' },
+];
+
+// the share of a crater a hit digs out of each material, rock is 1
+export const MATERIALS = { rock: 1, concrete: 0.6 };
 
 export const SPAWN_Y = 654 - 18 - 1;
 
@@ -71,6 +82,12 @@ export const TUNE = {
   crate: {
     first: 7, every: [ 9, 13 ], maxOnField: 2, life: 14, fallSpeed: 70,
     repair: 30, rockets: 2,
+  },
+
+  rock: {
+    bullet: 7,         // radius of a bullet hole in rock, px
+    rocket: 24,        // radius of a rocket crater in rock, px
+    pierce: 28,        // a rocket digs a second crater this far ahead along its flight, px
   },
 };
 

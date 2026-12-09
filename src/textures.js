@@ -469,6 +469,10 @@ export function makeTextures( scene ) {
   make( scene, 'crate-repair', 30, 26, ( ctx, w, h ) => drawCrate( ctx, w, h, 'repair' ));
   make( scene, 'crate-rockets', 30, 26, ( ctx, w, h ) => drawCrate( ctx, w, h, 'rockets' ));
   make( scene, 'chute', 56, 40, drawChute );
+  make( scene, 'chip', 2, 2, ( ctx ) => {
+    ctx.fillStyle = '#fff';
+    ctx.fillRect( 0, 0, 2, 2 );
+  });
 
   make( scene, 'bullet', 18, 4, ( ctx, w, h ) => {
     const g = ctx.createLinearGradient( 0, 0, w, 0 );

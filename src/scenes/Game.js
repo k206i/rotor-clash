@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
-import { W, H, CEILING_Y, SOLIDS, PLAYERS, TUNE, KEYS } from '../config.js';
+import { W, H, GROUND_Y, CEILING_Y, SOLIDS, PLAYERS, TUNE, KEYS } from '../config.js';
 import { Chopper, MUZZLE, LAUNCHER } from '../objects/Chopper.js';
+import { Terrain } from '../objects/Terrain.js';
 import { playerInput, onKey, pollPads, isTauntHeld } from '../input.js';
 import { sfx, VOICES, makePhrase } from '../sfx.js';
 import { Bot } from '../ai.js';
@@ -37,9 +38,10 @@ export class GameScene extends Phaser.Scene {
     this.crateId = 0;
     this.escAt = -Infinity;
 
-    this.updateClouds = addBackdrop( this );
+    this.terrain = new Terrain( this );
+    this.updateClouds = addBackdrop( this, false );
     this.physics.world.setBounds( 0, CEILING_Y, W, H - CEILING_Y );
-    this.solids = SOLIDS.map(( s ) => {
+    this.solids = SOLIDS.filter(( s ) => s.kind === 'ground' || s.kind === 'pad' ).map(( s ) => {
       const z = this.add.zone( s.x + s.w / 2, s.y + s.h / 2, s.w, s.h );
       this.physics.add.existing( z, true );
       z.kind = s.kind;
@@ -66,6 +68,7 @@ export class GameScene extends Phaser.Scene {
 
     const zones = this.choppers.map(( c ) => c.hit );
     this.physics.add.collider( zones, this.solids );
+    this.physics.add.collider( zones, this.terrain.zones );
     this.physics.add.collider( zones[ 0 ], zones[ 1 ], () => this.onRam(), () => this.choppers.every(( c ) => c.alive ));
     this.physics.add.overlap( this.bullets, zones, ( a, b ) => {
       const [ blt, z ] = pick( a, b, isBullet );
@@ -84,6 +87,7 @@ export class GameScene extends Phaser.Scene {
     });
     this.physics.add.overlap( this.rockets, this.solids, ( a, b ) => this.explodeRocket( pick( a, b, isRocket )[ 0 ], null ));
     this.physics.add.collider( this.crates, this.solids );
+    this.physics.add.collider( this.crates, this.terrain.zones );
     this.physics.add.overlap( zones, this.crates, ( a, b ) => {
       const [ c, z ] = pick( a, b, isCrate );
       this.pickCrate( z.owner, c );
@@ -164,6 +168,12 @@ export class GameScene extends Phaser.Scene {
         lifespan: { min: 700, max: 1300 }, speed: { min: 120, max: 340 }, angle: { min: 200, max: 340 },
         gravityY: 900, rotate: { start: 0, end: 720 }, scale: { min: 0.8, max: 1.6 },
       }, 11 ),
+      // bits of the terrain, each in the colour of its cell, they bounce off the ground
+      chips: P( 'chip', {
+        lifespan: { min: 900, max: 1600 }, speed: { min: 40, max: 200 }, angle: { min: 200, max: 340 },
+        gravityY: 700, bounds: { x: 0, y: 0, w: W, h: GROUND_Y }, bounce: 0.3,
+        tint: { onEmit: () => this.chipColor },
+      }, 11 ),
     };
   }
 
@@ -189,6 +199,21 @@ export class GameScene extends Phaser.Scene {
     this.burns.push({ x, y, t: 4, k: 0 });
   }
 
+  // an effect: the guest replays it and gets the same hole
+  digTerrain( x, y, r ) {
+    for ( const c of this.terrain.dig( x, y, r )) {
+      if ( Math.random() < 0.5 ) {
+        this.chipColor = c.color;
+        this.fx.chips.emitParticleAt( c.x, c.y, 1 );
+      }
+    }
+  }
+
+  // an effect: the map is whole again for a new round
+  restoreTerrain() {
+    this.terrain.reset();
+  }
+
   fireBullet( c ) {
     const G = TUNE.gun;
     const p = c.localToWorld( MUZZLE.x, MUZZLE.y );
@@ -207,6 +232,8 @@ export class GameScene extends Phaser.Scene {
     blt.body.setVelocity( vx, c.vy );
     blt.owner = c;
     blt.life = G.life;
+    blt.lastX = p.x;
+    blt.lastY = p.y;
     c.stats.shots++;
     sfx.gun( c.pan );
   }
@@ -256,6 +283,8 @@ export class GameScene extends Phaser.Scene {
     r.body.setVelocity( r.dir.x * r.speed, r.dir.y * r.speed );
     r.owner = c;
     r.life = 3;
+    r.lastX = p.x;
+    r.lastY = p.y;
     c.stats.rockets++;
     this.fx.smoke.explode( 4, p.x, p.y );
     sfx.rocket( c.pan );
@@ -300,6 +329,8 @@ export class GameScene extends Phaser.Scene {
 
     if ( hit ) owner.stats.rocketHits++;
     this.boom( x, y, 0.75 );
+    this.digTerrain( x, y, TUNE.rock.rocket );
+    this.digTerrain( x + r.dir.x * TUNE.rock.pierce, y + r.dir.y * TUNE.rock.pierce, TUNE.rock.rocket );
   }
 
   onRam() {
@@ -424,6 +455,7 @@ export class GameScene extends Phaser.Scene {
     this.rockets.getChildren().forEach(( r ) => r.disableBody( true, true ));
     [ ...this.crates.getChildren() ].forEach(( c ) => this.removeCrate( c ));
     this.choppers.forEach(( c ) => c.reset());
+    this.restoreTerrain();
     this.showRound();
 
     const steps = [ '3', '2', '1', 'В БОЙ!' ];
@@ -706,7 +738,18 @@ export class GameScene extends Phaser.Scene {
       }
 
       blt.life -= dt;
-      if ( blt.life <= 0 || blt.x < -30 || blt.x > W + 30 || blt.y < -30 || blt.y > H + 30 ) this.killBullet( blt );
+      if ( blt.life <= 0 || blt.x < -30 || blt.x > W + 30 || blt.y < -30 || blt.y > H + 30 ) {
+        this.killBullet( blt );
+        continue;
+      }
+
+      const hit = this.terrain.hitAlong( blt.lastX, blt.lastY, blt.x, blt.y );
+      blt.lastX = blt.x;
+      blt.lastY = blt.y;
+      if ( hit ) {
+        this.onBulletWall( blt );
+        this.digTerrain( hit.x, hit.y, TUNE.rock.bullet );
+      }
     }
 
     const R = TUNE.rocket;
@@ -719,7 +762,14 @@ export class GameScene extends Phaser.Scene {
       r.speed = Math.min( R.speedMax, r.speed + R.accel * dt );
       r.body.setVelocity( r.dir.x * r.speed, r.dir.y * r.speed );
       this.rocketTrail( r.x, r.y, r.dir.x, r.dir.y );
-      if ( r.y > H ) {
+      const hit = this.terrain.hitAlong( r.lastX, r.lastY, r.x, r.y );
+      r.lastX = r.x;
+      r.lastY = r.y;
+      if ( hit ) {
+        r.setPosition( hit.x, hit.y );
+        this.explodeRocket( r, null );
+
+      } else if ( r.y > H ) {
         this.explodeRocket( r, null );
 
       } else if ( r.life <= 0 || r.x < -60 || r.x > W + 60 || r.y < -60 ) {
@@ -727,6 +777,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
+    this.terrain.update();
     this.updateCrates( dt );
     if ( this.state === 'fight' ) {
       this.crateT -= dt;
@@ -802,7 +853,7 @@ export class GameScene extends Phaser.Scene {
   // [ key, object, methods ]: effects the guest replays with the same arguments
   effectTargets() {
     return [
-      [ 'scene', this, [ 'boom', 'flashBanner', 'floatText', 'addBurnSpot', 'showScore', 'sayTaunt' ]],
+      [ 'scene', this, [ 'boom', 'flashBanner', 'floatText', 'addBurnSpot', 'showScore', 'sayTaunt', 'digTerrain', 'restoreTerrain' ]],
       [ 'camera', this.cameras.main, [ 'shake' ]],
       [ 'sfx', sfx, [ 'gun', 'hit', 'rocket', 'thud', 'explosion', 'pickup', 'beep' ]],
       ...Object.entries( this.fx ).map(([ key, emitter ]) => [ key, emitter, [ 'explode' ]]),
