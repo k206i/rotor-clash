@@ -16,6 +16,7 @@ window.addEventListener( 'keyup', ( e ) => down.delete( e.code ));
 window.addEventListener( 'blur', () => down.clear());
 
 const any = ( codes ) => codes.some(( c ) => down.has( c ));
+export const isTauntHeld = ( i ) => any( KEYS[ i ].taunt );
 const DEAD = 0.22;
 
 function pads() {

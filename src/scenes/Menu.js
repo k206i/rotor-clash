@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
 import { W, PLAYERS, WINS_OPTIONS, KEYS } from '../config.js';
 import { makeChopperView } from '../objects/Chopper.js';
-import { onKey, pollPads, padCount } from '../input.js';
-import { sfx, VOICES, makePhrase } from '../sfx.js';
+import { onKey, pollPads, padCount, isTauntHeld } from '../input.js';
+import { sfx, VOICES, makePhrase, enraged } from '../sfx.js';
 import { addBackdrop, text, FONT_UI } from './common.js';
 
 const MODES = [
@@ -11,6 +11,8 @@ const MODES = [
   { id: 'pvp', label: 'Два игрока' },
 ];
 const GRAWLIX = '#@!%&$*?';
+// the bubble reddens as the taunts get angrier
+const BUBBLE_COLORS = [ 0xfff4e6, 0xffc2ad, 0xff8a70 ];
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
@@ -246,14 +248,14 @@ export class MenuScene extends Phaser.Scene {
   }
 
   // prototype: the voice name is shown to pick the voices worth keeping
-  taunt( i ) {
+  taunt( i, anger = 0 ) {
     if ( this.bubbles[ i ]) {
       return;
     }
 
     const voice = VOICES[ this.registry.get( `tauntVoice${ i }` )] || Phaser.Utils.Array.GetRandom( VOICES );
     const phrase = makePhrase( voice );
-    const duration = sfx.taunt( phrase, voice, i ? 0.6 : -0.6 );
+    const duration = sfx.taunt( phrase, enraged( voice, anger ), i ? 0.6 : -0.6 );
     const swear = phrase.map(( word ) => word.map(() => Phaser.Utils.Array.GetRandom([ ...GRAWLIX ])).join( '' )).join( ' ' );
     const line = text( this, 0, -9, `${ swear }!`, 26, { title: true, color: '#1c1d2b', origin: [ 0.5, 0.5 ], strokeThickness: 0, shadow: false });
     const label = text( this, 0, 17, `голос: ${ voice.name }`, 13, { bold: true, color: '#6b6478', origin: [ 0.5, 0.5 ], shadow: false });
@@ -262,7 +264,7 @@ export class MenuScene extends Phaser.Scene {
     // the bubble sits outward of its chopper, the tail points back at it
     const tailX = i ? -30 : 30;
     const g = this.add.graphics();
-    g.fillStyle( 0xfff4e6, 1 );
+    g.fillStyle( BUBBLE_COLORS[ anger ], 1 );
     g.lineStyle( 3, 0x1c1d2b, 1 );
     g.fillRoundedRect( -w / 2, -h / 2, w, h, 16 );
     g.strokeRoundedRect( -w / 2, -h / 2, w, h, 16 );
@@ -274,13 +276,17 @@ export class MenuScene extends Phaser.Scene {
     const bubble = this.add.container( v.x - tailX, v.y - 100, [ g, line, label ]).setDepth( 45 ).setScale( 0.3 );
     this.bubbles[ i ] = bubble;
     this.tweens.add({ targets: bubble, scale: 1, duration: 180, ease: 'Back.out' });
-    this.time.delayedCall(( duration + 0.5 ) * 1000, () => this.tweens.add({
-      targets: bubble, alpha: 0, scale: 0.8, duration: 200,
-      onComplete: () => {
-        bubble.destroy();
-        this.bubbles[ i ] = null;
-      },
-    }));
+    this.time.delayedCall( duration * 1000, () => {
+      this.tweens.add({
+        targets: bubble, alpha: 0, scale: 0.8, duration: 200, delay: 500,
+        onComplete: () => {
+          bubble.destroy();
+          this.bubbles[ i ] = null;
+        },
+      });
+      // a held key keeps the taunts coming, a second apart and angrier up to the third one
+      this.time.delayedCall( 1000, () => isTauntHeld( i ) && this.taunt( i, Math.min( anger + 1, 2 )));
+    });
   }
 
   update( time, delta ) {

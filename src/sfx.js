@@ -96,55 +96,71 @@ const VOWELS = {
 // iotated vowels slide from "и" into the plain one
 const IOTATED = { я: 'а' };
 const isVowel = ( ch ) => !!( VOWELS[ ch ] || IOTATED[ ch ]);
-// repeats set the odds: mostly "бу" and "ва"
-const VOWEL_POOL = 'ууууааааооыэи';
-const CONSONANT_POOL = 'бббвввдддммннррг';
+// repeats set the odds: mostly hard consonants and open vowels
+const VOWEL_POOL = 'ааааоооыыууэи';
+const CONSONANT_POOL = 'ббддггккппттррсшхвмн';
+// "х" never closes a syllable: at the end it means an exhale
+const CODA_POOL = 'ррттккшсмн';
+const BURSTS = { б: 700, п: 700, д: 3200, т: 3500, г: 1600, к: 2200 };
+const FRICATIVES = { с: 4500, ш: 2500, х: 1300 };
 const pickFrom = ( s ) => s[ Math.floor( Math.random() * s.length ) ];
 
 // pitch: Hz, size: formant scale (a smaller head sounds higher), tempo: syllable speed,
 // mask: muffling cutoff, Hz, drive: distortion, wobble: vibrato depth, isFlat: no intonation,
 // less robotic: breath: air mixed into the vowels (about 3 is a whisper), jitter: random pitch drift,
 // scoop: each syllable slides up into its pitch and gets its own loudness, soft: 0..1 wider, less ringing vowels,
-// range: how far the pitch swings between syllables, 1 is ±10%, extra: the voice's own sounds mixed into the common ones
+// range: how far the pitch swings between syllables, 1 is ±10%, extra: the voice's own sounds mixed into the common ones,
+// rasp: 0..1 torn, hoarse voice of a shout, tail: words the voice ends every fourth phrase with, at random, "?" at the end makes it a question
 export const VOICES = [
   {
-    name: 'Бас', pitch: 62, size: 0.78, tempo: 0.78, mask: 900, drive: 1.5, wave: 'sawtooth', wobble: 0.015,
-    breath: 0.6, jitter: 0.03, scoop: 0.08, soft: 0.8,
+    name: 'Бас', pitch: 62, size: 0.78, tempo: 0.78, mask: 900, drive: 4, wave: 'sawtooth', wobble: 0.015,
+    breath: 0.6, jitter: 0.03, scoop: 0.08, soft: 0.8, rasp: 0.5,
   },
-  { name: 'Противогаз', pitch: 140, size: 0.95, tempo: 1.05, mask: 650, drive: 5, wave: 'sawtooth', wobble: 0.03 },
-  { name: 'Робот', pitch: 130, size: 1, tempo: 1, mask: 1300, drive: 2, wave: 'square', wobble: 0, isFlat: true },
+  { name: 'Противогаз', pitch: 140, size: 0.95, tempo: 1.05, mask: 650, drive: 8, wave: 'sawtooth', wobble: 0.03, rasp: 0.6 },
+  { name: 'Робот', pitch: 130, size: 1, tempo: 1, mask: 1300, drive: 3, wave: 'square', wobble: 0, isFlat: true },
   {
-    name: 'Бурундук', pitch: 520, size: 1.5, tempo: 1.6, mask: 3200, drive: 1.1, wave: 'sawtooth', wobble: 0.02,
-    breath: 0.2, jitter: 0.03, scoop: 0.12, soft: 0.5,
-  },
-  {
-    name: 'Дед', pitch: 105, size: 0.92, tempo: 0.8, mask: 1100, drive: 2, wave: 'sawtooth', wobble: 0.05,
-    breath: 1.2, jitter: 0.05, scoop: 0.08, soft: 0.8, extra: [ 'кх', 'ухх', 'охх' ],
+    name: 'Бурундук', pitch: 520, size: 1.5, tempo: 1.6, mask: 3200, drive: 3, wave: 'sawtooth', wobble: 0.02,
+    breath: 0.2, jitter: 0.03, scoop: 0.12, soft: 0.5, rasp: 0.3,
   },
   {
-    name: 'Тётка', pitch: 255, size: 1.22, tempo: 1.15, mask: 2800, drive: 1.05, wave: 'sawtooth', wobble: 0.02,
-    breath: 0.8, jitter: 0.025, scoop: 0.15, soft: 0.7, range: 2,
+    name: 'Дед', pitch: 105, size: 0.92, tempo: 0.8, mask: 1100, drive: 5, wave: 'sawtooth', wobble: 0.05,
+    breath: 1.2, jitter: 0.05, scoop: 0.08, soft: 0.8, rasp: 0.9, extra: [ 'кх', 'ухх', 'охх' ], tail: [[ 'ха', 'ха' ]],
   },
   {
-    name: 'Хулиган', pitch: 150, size: 1, tempo: 1.3, mask: 1400, drive: 1.8, wave: 'sawtooth', wobble: 0.01,
-    breath: 0.4, jitter: 0.05, scoop: 0.25, soft: 0.6,
+    name: 'Тётка', pitch: 255, size: 1.22, tempo: 1.15, mask: 2800, drive: 3, wave: 'sawtooth', wobble: 0.02,
+    breath: 0.8, jitter: 0.025, scoop: 0.15, soft: 0.7, range: 2, rasp: 0.4,
   },
   {
-    name: 'Здоровяк', pitch: 78, size: 0.82, tempo: 0.8, mask: 800, drive: 1.6, wave: 'sawtooth', wobble: 0.015,
-    breath: 0.6, jitter: 0.02, scoop: 0.1, soft: 0.7,
+    name: 'Хулиган', pitch: 150, size: 1, tempo: 1.3, mask: 1400, drive: 6, wave: 'sawtooth', wobble: 0.01,
+    breath: 0.4, jitter: 0.05, scoop: 0.25, soft: 0.6, rasp: 0.7, tail: [[ 'по', 'нял' ], [ 'на?' ]],
   },
   {
-    name: 'Анимешка', pitch: 380, size: 1.35, tempo: 1.35, mask: 3400, drive: 1, wave: 'sawtooth', wobble: 0.03,
-    breath: 0.5, jitter: 0.02, scoop: 0.2, soft: 0.8, range: 2.5, extra: [ 'ня', 'ми' ],
+    name: 'Здоровяк', pitch: 78, size: 0.82, tempo: 0.8, mask: 800, drive: 5, wave: 'sawtooth', wobble: 0.015,
+    breath: 0.6, jitter: 0.02, scoop: 0.1, soft: 0.7, rasp: 0.6,
+  },
+  {
+    name: 'Анимешка', pitch: 380, size: 1.35, tempo: 1.35, mask: 3400, drive: 2.5, wave: 'sawtooth', wobble: 0.03,
+    breath: 0.5, jitter: 0.02, scoop: 0.2, soft: 0.8, range: 2.5, rasp: 0.2, extra: [ 'ня', 'ми' ], tail: [[ 'ку', 'да', 'са', 'и' ]],
   },
 ];
 
-// gibberish words made of syllables like "бу", a word sometimes repeats its first syllable ("вуву"),
+// a held taunt key makes each next phrase angrier, level 0..2: higher, faster, hoarser and more distorted
+export const enraged = ( voice, level ) => ({
+  ...voice,
+  pitch: voice.pitch * ( 1 + 0.15 * level ),
+  tempo: voice.tempo * ( 1 + 0.3 * level ),
+  drive: voice.drive * ( 1 + 0.6 * level ),
+  rasp: Math.min( 1, ( voice.rasp || 0 ) + 0.25 * level ),
+  range: ( voice.range || 1 ) * ( 1 + 0.5 * level ),
+  mask: voice.mask * ( 1 + 0.2 * level ),
+});
+
+// gibberish words made of syllables like "бу" or "дур", a word sometimes repeats its first syllable ("вуву"),
 // about every third syllable comes from the voice's own sounds if it has any
 export function makePhrase( voice ) {
   const syllable = () => ( voice.extra && Math.random() < 0.3
     ? pickFrom( voice.extra )
-    : pickFrom( CONSONANT_POOL ) + pickFrom( VOWEL_POOL ));
+    : pickFrom( CONSONANT_POOL ) + pickFrom( VOWEL_POOL ) + ( Math.random() < 0.4 ? pickFrom( CODA_POOL ) : '' ));
   const words = [];
   let left = 3 + Math.floor( Math.random() * 5 );
   while ( left > 0 ) {
@@ -158,12 +174,19 @@ export function makePhrase( voice ) {
     left -= n;
   }
 
+  voice.tail && Math.random() < 0.25 && words.push( ...voice.tail );
   return words;
 }
 
+// the negative half clips softer: uneven clipping adds the grit of an overdriven speaker
 function driveCurve( k ) {
   const curve = new Float32Array( 256 );
-  for ( let i = 0; i < 256; i++ ) curve[ i ] = Math.tanh( k * ( i / 127.5 - 1 )) / Math.tanh( k );
+  for ( let i = 0; i < 256; i++ ) {
+    const x = i / 127.5 - 1;
+    const d = x < 0 ? k * 0.5 : k;
+    curve[ i ] = Math.tanh( d * x ) / Math.tanh( d );
+  }
+
   return curve;
 }
 
@@ -252,10 +275,32 @@ export const sfx = {
   taunt( phrase, voice, pan = 0 ) {
     const syl = 0.15 / voice.tempo;
     const gap = 0.08 / voice.tempo;
-    // a syllable with an exhale ("ухх") is drawn out
-    const lengthOf = ( s ) => syl * ( s.endsWith( 'х' ) ? 1.6 : 1 );
     const count = phrase.flat().length;
-    const total = phrase.flat().reduce(( sum, s ) => sum + lengthOf( s ), 0 ) + ( phrase.length - 1 ) * gap;
+    // shouting rhythm: one stressed syllable per word, uneven lengths and pauses, the last syllable drawn out;
+    // syllables with an exhale ("ухх") or a closing consonant ("дур") are drawn out too
+    const plan = phrase.flatMap(( word, w ) => {
+      const stressed = Math.floor( Math.random() * word.length );
+      return word.map(( raw, i ) => {
+        const s = raw.replace( '?', '' );
+        const isWordEnd = i === word.length - 1;
+        // optional consonant, optional vowel, optional closing consonant or "х" for an exhale: "бу", "дур", "ня", "ухх", "кх"
+        const vowel = [ ...s ].find( isVowel );
+        const isExhale = s.endsWith( 'х' );
+        const coda = vowel && !isExhale && !isVowel( s.at( -1 )) ? s.at( -1 ) : '';
+        return {
+          cons: isVowel( s[ 0 ]) ? '' : s[ 0 ],
+          vowel,
+          coda,
+          isExhale,
+          isStressed: i === stressed,
+          isWordEnd,
+          len: syl * ( isExhale ? 1.6 : 1 ) * ( coda ? 1.2 : 1 ) * ( i === stressed ? 1.3 : 1 ) * ( 0.8 + Math.random() * 0.4 ),
+          pause: isWordEnd && w < phrase.length - 1 ? gap * ( 0.3 + Math.random() * 1.2 ) : 0,
+        };
+      });
+    });
+    plan[ count - 1 ].len *= 1.6;
+    const total = plan.reduce(( sum, p ) => sum + p.len + p.pause, 0 );
     if ( !ready()) {
       return total;
     }
@@ -266,6 +311,8 @@ export const sfx = {
     // vocal cords buzz through three vowel formants
     const buzz = ctx.createOscillator();
     buzz.type = voice.wave;
+    const voiced = ctx.createGain();
+    buzz.connect( voiced );
     const amp = ctx.createGain();
     amp.gain.value = 0;
     const formants = [[ 1, 6 ], [ 0.6, 10 ], [ 0.3, 14 ]].map(([ level, q ]) => {
@@ -274,7 +321,7 @@ export const sfx = {
       f.Q.value = q * ( 1 - 0.6 * ( voice.soft || 0 ));
       const g = ctx.createGain();
       g.gain.value = level;
-      buzz.connect( f ).connect( g ).connect( amp );
+      voiced.connect( f ).connect( g ).connect( amp );
       return f;
     });
     const setFormants = ( hz, t ) => formants.forEach(( f, k ) => f.frequency.setTargetAtTime( hz[ k ] * voice.size, t, 0.02 ));
@@ -295,18 +342,21 @@ export const sfx = {
       formants.forEach(( f ) => breath.connect( f ));
     }
 
-    // the mask: distortion and a boxy low-pass
+    // the mask: distortion, a megaphone low cut and a boxy low-pass
     const shaper = ctx.createWaveShaper();
     shaper.curve = driveCurve( voice.drive );
+    const cut = ctx.createBiquadFilter();
+    cut.type = 'highpass';
+    cut.frequency.value = 200;
     const mask = ctx.createBiquadFilter();
     mask.type = 'lowpass';
     mask.frequency.value = voice.mask;
     mask.Q.value = 2;
     const vol = ctx.createGain();
-    vol.gain.value = 0.5;
+    vol.gain.value = 0.35;
     amp.connect( shaper );
     hissAmp.connect( shaper );
-    shaper.connect( mask ).connect( vol ).connect( out( pan ));
+    shaper.connect( cut ).connect( mask ).connect( vol ).connect( out( pan ));
 
     if ( voice.wobble ) {
       const lfo = ctx.createOscillator();
@@ -328,79 +378,109 @@ export const sfx = {
       hiss.connect( drift ).connect( depth ).connect( buzz.frequency );
     }
 
+    if ( voice.rasp ) {
+      // a torn voice: noise below 70 Hz (about 30 times quieter than full scale) shakes the pitch and loudness of every cycle
+      const rough = ctx.createBiquadFilter();
+      rough.type = 'lowpass';
+      rough.frequency.value = 70;
+      hiss.connect( rough );
+      const shake = ctx.createGain();
+      shake.gain.value = voice.pitch * voice.rasp * 0.03 * 30;
+      rough.connect( shake ).connect( buzz.frequency );
+      const shimmer = ctx.createGain();
+      shimmer.gain.value = voice.rasp * 0.3 * 30;
+      rough.connect( shimmer ).connect( voiced.gain );
+    }
+
     buzz.frequency.setValueAtTime( voice.pitch, t0 );
     formants.forEach(( f, k ) => f.frequency.setValueAtTime( VOWELS.а[ k ] * voice.size, t0 ));
     // a question goes up at the end, anything else goes down
-    const ending = Math.random() < 0.35 ? 1.35 : 0.85;
+    const isQuestion = phrase.at( -1 ).at( -1 ).endsWith( '?' ) || Math.random() < 0.35;
+    const ending = isQuestion ? 1.35 : 0.85;
     const scoop = voice.scoop || 0;
+
+    // a consonant that sounds between "from" and "to", at the start or at the end of a syllable
+    const consonant = ( ch, from, to ) => {
+      if ( BURSTS[ ch ]) {
+        // closed lips or tongue, then a burst; voiceless ones are louder and leave a breath of air
+        const isVoiceless = /[птк]/.test( ch );
+        const burst = Math.max( from, to - ( isVoiceless ? 0.035 : 0.015 ));
+        amp.gain.setTargetAtTime( 0, from, 0.005 );
+        hissFilter.frequency.setValueAtTime( BURSTS[ ch ], burst );
+        hissAmp.gain.setValueAtTime( isVoiceless ? 0.45 : 0.35, burst );
+        hissAmp.gain.setTargetAtTime( isVoiceless ? 0.15 : 0, burst + 0.007, 0.008 );
+        isVoiceless && hissAmp.gain.setTargetAtTime( 0, to, 0.01 );
+
+      } else if ( FRICATIVES[ ch ]) {
+        amp.gain.setTargetAtTime( 0, from, 0.01 );
+        hissFilter.frequency.setValueAtTime( FRICATIVES[ ch ], from );
+        hissAmp.gain.setTargetAtTime( 0.2, from, 0.015 );
+        hissAmp.gain.setTargetAtTime( 0, to - 0.01, 0.01 );
+
+      } else if ( /[мн]/.test( ch )) {
+        amp.gain.setTargetAtTime( 0.3, from, 0.01 );
+        setFormants([ 250, ch === 'м' ? 1000 : 1500, 2400 ], from );
+
+      } else if ( ch === 'в' ) {
+        amp.gain.setTargetAtTime( 0.4, from, 0.01 );
+        setFormants([ 300, 900, 2300 ], from );
+        hissFilter.frequency.setValueAtTime( 1800, from );
+        hissAmp.gain.setTargetAtTime( 0.08, from, 0.01 );
+        hissAmp.gain.setTargetAtTime( 0, to, 0.01 );
+
+      } else if ( ch === 'л' ) {
+        amp.gain.setTargetAtTime( 0.5, from, 0.01 );
+        setFormants([ 350, 900, 2500 ], from );
+
+      } else if ( ch === 'р' ) {
+        // rolled "р"
+        const d = ( to - from ) / 3;
+        for ( let k = 0; k < 3; k++ ) {
+          amp.gain.setTargetAtTime( 0.15, from + k * d, 0.004 );
+          amp.gain.setTargetAtTime( 0.8, from + k * d + d / 2, 0.004 );
+        }
+      }
+    };
+
     let t = t0;
-    let n = 0;
-    for ( const word of phrase ) {
-      for ( const s of word ) {
-        // optional consonant, optional vowel, "х" at the end for an exhale: "бу", "ня", "ухх", "кх"
-        const len = lengthOf( s );
-        const cons = isVowel( s[ 0 ]) ? '' : s[ 0 ];
-        const vowel = [ ...s ].find( isVowel );
-        const v = t + ( cons ? len * 0.3 : 0 );
-        const pitch = voice.isFlat
-          ? voice.pitch
-          : voice.pitch * ( 1.08 - 0.18 * n / count ) * ( 1 + ( Math.random() - 0.5 ) * 0.2 * ( voice.range || 1 )) * ( n === count - 1 ? ending : 1 );
-        buzz.frequency.setTargetAtTime( pitch * ( 1 - scoop ), t, scoop ? 0.01 : 0.03 );
-        scoop && buzz.frequency.setTargetAtTime( pitch, v, 0.04 );
-        const stress = scoop ? 0.7 + Math.random() * 0.3 : 1;
+    plan.forEach(({ cons, vowel, coda, isExhale, len, isStressed, isWordEnd, pause }, n ) => {
+      const v = t + ( cons ? len * 0.3 : 0 );
+      const pitch = voice.isFlat
+        ? voice.pitch
+        : voice.pitch * ( 1.08 - 0.18 * n / count ) * ( 1 + ( Math.random() - 0.5 ) * 0.2 * ( voice.range || 1 ))
+          * ( isStressed ? 1.2 : 1 ) * ( n === count - 1 ? ending : 1 );
+      buzz.frequency.setTargetAtTime( pitch * ( 1 - scoop ), t, scoop ? 0.01 : 0.03 );
+      scoop && buzz.frequency.setTargetAtTime( pitch, v, 0.04 );
+      // a shout falls off towards the end of each syllable
+      voice.isFlat || buzz.frequency.setTargetAtTime( pitch * 0.88, v + 0.04, len * 0.4 );
+      const stress = ( isStressed ? 1 : 0.7 ) * ( scoop ? 0.85 + Math.random() * 0.15 : 1 );
 
-        if ( /[бдгк]/.test( cons )) {
-          // closed lips or tongue, then a short burst
-          amp.gain.setTargetAtTime( 0, t, 0.005 );
-          hissFilter.frequency.setValueAtTime({ б: 700, д: 3200, г: 1600, к: 2200 }[ cons ], v - 0.015 );
-          hissAmp.gain.setValueAtTime( 0.35, v - 0.015 );
-          hissAmp.gain.setTargetAtTime( 0, v - 0.008, 0.008 );
+      cons && consonant( cons, t, v );
+      if ( IOTATED[ vowel ]) {
+        setFormants( VOWELS.и, ( t + v ) / 2 );
+        setFormants( VOWELS[ IOTATED[ vowel ]], v + len * 0.2 );
 
-        } else if ( /[мн]/.test( cons )) {
-          amp.gain.setTargetAtTime( 0.3, t, 0.01 );
-          setFormants([ 250, cons === 'м' ? 1000 : 1500, 2400 ], t );
-
-        } else if ( cons === 'в' ) {
-          amp.gain.setTargetAtTime( 0.4, t, 0.01 );
-          setFormants([ 300, 900, 2300 ], t );
-          hissFilter.frequency.setValueAtTime( 1800, t );
-          hissAmp.gain.setTargetAtTime( 0.08, t, 0.01 );
-          hissAmp.gain.setTargetAtTime( 0, v, 0.01 );
-
-        } else if ( cons === 'р' ) {
-          // rolled "р"
-          const d = ( v - t ) / 3;
-          for ( let k = 0; k < 3; k++ ) {
-            amp.gain.setTargetAtTime( 0.15, t + k * d, 0.004 );
-            amp.gain.setTargetAtTime( 0.8, t + k * d + d / 2, 0.004 );
-          }
-        }
-
-        if ( IOTATED[ vowel ]) {
-          setFormants( VOWELS.и, ( t + v ) / 2 );
-          setFormants( VOWELS[ IOTATED[ vowel ]], v + len * 0.2 );
-
-        } else if ( vowel ) {
-          setFormants( VOWELS[ vowel ], ( t + v ) / 2 );
-        }
-
-        vowel && amp.gain.setTargetAtTime( stress, v, 0.012 );
-        if ( s.endsWith( 'х' )) {
-          // the voice fades into a hoarse exhale, or there is only the exhale ("кх")
-          const h = vowel ? t + len * 0.55 : v;
-          amp.gain.setTargetAtTime( 0, h, 0.05 );
-          hissFilter.frequency.setValueAtTime( 1300, h );
-          hissAmp.gain.setTargetAtTime( 0.14, h, 0.02 );
-          hissAmp.gain.setTargetAtTime( 0, t + len * 0.9, 0.05 );
-        }
-
-        t += len;
-        n++;
+      } else if ( vowel ) {
+        setFormants( VOWELS[ vowel ], ( t + v ) / 2 );
       }
 
-      amp.gain.setTargetAtTime( 0, t - 0.02, 0.015 );
-      t += gap;
-    }
+      vowel && amp.gain.setTargetAtTime( stress, v, 0.012 );
+      coda && consonant( coda, t + len * 0.7, t + len );
+      if ( isExhale ) {
+        // the voice fades into a hoarse exhale, or there is only the exhale ("кх")
+        const h = vowel ? t + len * 0.55 : v;
+        amp.gain.setTargetAtTime( 0, h, 0.05 );
+        hissFilter.frequency.setValueAtTime( 1300, h );
+        hissAmp.gain.setTargetAtTime( 0.14, h, 0.02 );
+        hissAmp.gain.setTargetAtTime( 0, t + len * 0.9, 0.05 );
+      }
+
+      t += len;
+      if ( isWordEnd ) {
+        amp.gain.setTargetAtTime( 0, t - 0.02, 0.015 );
+        t += pause;
+      }
+    });
 
     buzz.start( t0 );
     buzz.stop( end + 0.3 );
