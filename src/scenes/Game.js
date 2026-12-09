@@ -953,12 +953,14 @@ export class GameScene extends Phaser.Scene {
 
     } else if ( m.t === 'snap' ) {
       this.snap = m;
-      this.score = m.score;
       if ( m.round !== this.round ) {
         this.round = m.round;
         this.showRound();
       }
 
+    } else if ( m.t === 'fx' ) {
+      // the score first: showScore among the effects reads it
+      this.score = m.score;
       const targets = Object.fromEntries( this.effectTargets().map(([ key, obj ]) => [ key, obj ]));
       for ( const [ key, name, ...args ] of m.effects ) targets[ key ][ name ]( ...args );
 
@@ -1007,25 +1009,32 @@ export class GameScene extends Phaser.Scene {
   }
 
   sendSnapshot( time ) {
-    // about 70 a second at most, also on fast monitors, a slow link gets fewer but fresh ones,
-    // shortcut: effects wait in the outbox meanwhile, after ~5 s of a stalled link the message tops PeerJS's 16 KB and drops the link
-    if ( time - this.sentAt < 12 || net.isBusy()) {
+    // about 70 a second at most, also on fast monitors
+    if ( time - this.sentAt < 12 ) {
       return;
     }
 
     this.sentAt = time;
+    // effects must all arrive, the score goes with them as showScore reads it
+    if ( this.outbox.length ) {
+      net.send({ t: 'fx', effects: this.outbox, score: this.score });
+      this.outbox = [];
+    }
+
+    // a slow link gets fewer but fresh states
+    if ( net.isBusy()) {
+      return;
+    }
+
     const list = ( group, fn ) => group.getChildren().filter(( o ) => o.active ).map( fn );
-    net.send({
+    net.sendState({
       t: 'snap',
       choppers: this.choppers.map(( c ) => c.netState()),
       bullets: list( this.bullets, ( o ) => [ round2( o.x ), round2( o.y ), o.flipX ]),
       rockets: list( this.rockets, ( o ) => [ round2( o.x ), round2( o.y ), round2( o.rotation ) ]),
       crates: list( this.crates, ( o ) => [ o.id, round2( o.x ), round2( o.y ), o.kind, round2( o.alpha ), o.chute ? round2( o.chute.rotation ) : null ]),
-      score: this.score,
       round: this.round,
-      effects: this.outbox,
     });
-    this.outbox = [];
   }
 
   updateGuest( dt, inp ) {
