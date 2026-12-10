@@ -72,7 +72,8 @@ export class GameScene extends Phaser.Scene {
     const zones = this.choppers.map(( c ) => c.hit );
     this.physics.add.collider( zones, this.solids );
     this.physics.add.collider( zones, this.terrain.zones );
-    this.physics.add.collider( zones[ 0 ], zones[ 1 ], () => this.onRam(), () => this.choppers.every(( c ) => c.alive ));
+    // the online guest gets the ram from the host as a shove
+    this.mode !== 'guest' && this.physics.add.collider( zones[ 0 ], zones[ 1 ], () => this.onRam(), () => this.choppers.every(( c ) => c.alive ));
     this.physics.add.overlap( this.bullets, zones, ( a, b ) => {
       const [ blt, z ] = pick( a, b, isBullet );
       this.onBulletHit( blt, z.owner );
@@ -113,12 +114,7 @@ export class GameScene extends Phaser.Scene {
     });
     this.events.on( 'resume', () => this.banner.setVisible( true ));
     this.isOnline && this.setupNet();
-    if ( this.mode === 'guest' ) {
-      this.physics.world.pause();
-
-    } else {
-      this.startRound();
-    }
+    this.mode !== 'guest' && this.startRound();
   }
 
   cleanup() {
@@ -196,6 +192,26 @@ export class GameScene extends Phaser.Scene {
 
   dust( x, y, count ) {
     this.fx.dust.explode( count, x, y );
+  }
+
+  // the host plays and judges the online guest's bumps too
+  onImpact( c, crash ) {
+    if ( this.mode === 'guest' ) {
+      net.send({ t: 'impact', crash });
+      return;
+    }
+
+    c.bump( crash );
+  }
+
+  // an effect: a blast or a ram pushes a chopper, the online guest pushes its own one itself
+  shove( id, vx, vy ) {
+    const c = this.choppers[ id ];
+    const isMine = this.mode === 'guest' ? id === this.me : !c.isRemote;
+    if ( isMine ) {
+      c.hit.body.velocity.x += vx;
+      c.hit.body.velocity.y += vy;
+    }
   }
 
   addBurnSpot( x, y ) {
@@ -349,8 +365,7 @@ export class GameScene extends Phaser.Scene {
 
       const k = 1 - d / R.splash;
       const ang = Math.atan2( c.y - y, c.x - x );
-      c.hit.body.velocity.x += Math.cos( ang ) * 340 * k;
-      c.hit.body.velocity.y += Math.sin( ang ) * 340 * k;
+      this.shove( c.id, Math.cos( ang ) * 340 * k, Math.sin( ang ) * 340 * k );
       if ( c === direct ) {
         continue;
       }
@@ -377,8 +392,9 @@ export class GameScene extends Phaser.Scene {
     a.damage( TUNE.ramDamage, b );
     b.damage( TUNE.ramDamage, a );
     const dir = Math.sign( b.x - a.x ) || 1;
-    a.hit.body.velocity.x = -dir * 220;
-    b.hit.body.velocity.x = dir * 220;
+    // apart at 220 whatever the speed before
+    this.shove( a.id, -dir * 220 - a.vx, 0 );
+    this.shove( b.id, dir * 220 - b.vx, 0 );
     this.fx.sparks.explode( 14, ( a.x + b.x ) / 2, ( a.y + b.y ) / 2 );
     sfx.thud( 0, 1 );
     this.cameras.main.shake( 160, 0.006 );
@@ -748,7 +764,9 @@ export class GameScene extends Phaser.Scene {
     }
 
     if ( this.mode === 'guest' ) {
-      this.updateGuest( dt, inA );
+      // the host's craters reach the map here as effects, the own chopper bumps into it
+      this.terrain.update();
+      this.updateGuest( dt, inA, time );
       this.updateScenery( dt );
       return;
     }
@@ -875,16 +893,18 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: ch, alpha: 0, x: ch.x + 30, y: ch.y + 12, angle: 70, duration: 700, onComplete: () => ch.destroy() });
   }
 
-  // online: the host simulates everything, the guest sends its controls and draws what the host reports
+  // online: the guest flies its own chopper and sends the flight and the triggers,
+  // the host simulates and judges the rest and the guest draws what it reports
   setupNet() {
     this.toast( this.mode === 'host' ? 'Ваш вертолёт оранжевый, слева' : 'Ваш вертолёт мятный, справа' );
     net.onData = ( m ) => this.onNet( m );
     net.onClose = () => this.onNetClosed();
+    this.sentAt = 0;
     if ( this.mode === 'host' ) {
       this.remoteQueue = [];
-      this.remoteIn = { x: 0, y: 0, gun: false, rocket: false };
+      this.remoteIn = { gun: false, rocket: false };
       this.outbox = [];
-      this.sentAt = 0;
+      this.choppers[ 1 ].isRemote = true;
       this.unwrapEffects = this.recordEffects();
 
     } else {
@@ -904,7 +924,7 @@ export class GameScene extends Phaser.Scene {
   // [ key, object, methods ]: effects the guest replays with the same arguments
   effectTargets() {
     return [
-      [ 'scene', this, [ 'boom', 'flashBanner', 'floatText', 'addBurnSpot', 'showScore', 'sayTaunt', 'digTerrain', 'settleTerrain', 'restoreTerrain', 'fellTree', 'treeLanded' ]],
+      [ 'scene', this, [ 'boom', 'flashBanner', 'floatText', 'addBurnSpot', 'showScore', 'sayTaunt', 'digTerrain', 'settleTerrain', 'restoreTerrain', 'fellTree', 'treeLanded', 'shove' ]],
       [ 'camera', this.cameras.main, [ 'shake' ]],
       [ 'sfx', sfx, [ 'gun', 'hit', 'rocket', 'thud', 'explosion', 'pickup', 'beep' ]],
       ...Object.entries( this.fx ).map(([ key, emitter ]) => [ key, emitter, [ 'explode' ]]),
@@ -949,8 +969,17 @@ export class GameScene extends Phaser.Scene {
   }
 
   onNet( m ) {
+    const guest = this.choppers[ 1 ];
     if ( m.t === 'in' ) {
       this.remoteQueue.push( m );
+
+    } else if ( m.t === 'fly' ) {
+      // a report from the last round would pull the chopper off its start
+      const isValid = m.round === this.round && Array.isArray( m.motion ) && m.motion.length === 13 && m.motion.every( Number.isFinite );
+      isValid && guest.alive && guest.setMotion( m.motion );
+
+    } else if ( m.t === 'impact' ) {
+      Number.isFinite( m.crash ) && guest.alive && guest.bump( Math.min( Math.max( m.crash, 0 ), TUNE.maxV ));
 
     } else if ( m.t === 'taunt' ) {
       // it comes from the other browser, so the voice and anger are checked
@@ -962,6 +991,7 @@ export class GameScene extends Phaser.Scene {
       if ( m.round !== this.round ) {
         this.round = m.round;
         this.showRound();
+        this.choppers[ this.me ].reset();
       }
 
     } else if ( m.t === 'fx' ) {
@@ -1020,7 +1050,7 @@ export class GameScene extends Phaser.Scene {
   // one remote state per frame, so a tap shorter than a frame still fires
   remoteInput() {
     const q = this.remoteQueue;
-    // a backlog (an analog stick changes every frame) would only add delay
+    // a backlog would only add delay
     while ( q.length > 3 ) q.shift();
     if ( q.length ) this.remoteIn = q.shift();
     return this.remoteIn;
@@ -1052,14 +1082,16 @@ export class GameScene extends Phaser.Scene {
       rockets: list( this.rockets, ( o ) => [ round2( o.x ), round2( o.y ), round2( o.rotation ) ]),
       crates: list( this.crates, ( o ) => [ o.id, round2( o.x ), round2( o.y ), o.kind, round2( o.alpha ), o.chute ? round2( o.chute.rotation ) : null ]),
       round: this.round,
+      isLocked: this.state !== 'fight',
     });
   }
 
-  updateGuest( dt, inp ) {
-    const key = `${ inp.x },${ inp.y },${ inp.gun },${ inp.rocket }`;
+  updateGuest( dt, inp, time ) {
+    // the flight is local, only the triggers go to the host
+    const key = `${ inp.gun },${ inp.rocket }`;
     if ( key !== this.sentInput ) {
       this.sentInput = key;
-      net.send({ t: 'in', ...inp });
+      net.send({ t: 'in', gun: inp.gun, rocket: inp.rocket });
     }
 
     const m = this.snap;
@@ -1067,7 +1099,25 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    this.choppers.forEach(( c, i ) => c.mirror( m.choppers[ i ], dt ));
+    // a wreck falls on the host, so a dead chopper is drawn from the snapshot like the other one
+    this.choppers.forEach(( c, i ) => {
+      const s = m.choppers[ i ];
+      if ( i === this.me && s.alive ) {
+        c.applyStatus( s );
+        c.fly( dt, inp, m.isLocked );
+        c.emitSmoke( dt );
+
+      } else {
+        c.mirror( s, dt );
+      }
+    });
+
+    const mine = this.choppers[ this.me ];
+    if ( mine.alive && time - this.sentAt >= 12 && !net.isBusy()) {
+      this.sentAt = time;
+      net.sendState({ t: 'fly', round: this.round, motion: mine.motion() });
+    }
+
     this.syncGhosts( this.ghostBullets, m.bullets, 'bullet', ( g, [ x, y, isFlipped ]) => {
       g.setPosition( x, y ).setFlipX( isFlipped ).setBlendMode( 'ADD' );
     });

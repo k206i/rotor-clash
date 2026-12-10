@@ -29,7 +29,7 @@ async function makePeer( id ) {
 
 // a state that arrives after a newer one is dropped
 function receive( msg ) {
-  if ( msg.t === 'snap' ) {
+  if ( msg.n != null ) {
     if ( msg.n <= shownN ) {
       return;
     }

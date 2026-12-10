@@ -10,8 +10,9 @@ const EXHAUST = { x: -2, y: -14 };
 export const MUZZLE = { x: 50, y: 11 };
 export const LAUNCHER = { x: 26, y: 10 };
 
-// sent to the online guest, numbers rounded
-const NET_FIELDS = [ 'facing', 'alive', 'hp', 'fuel', 'rockets', 'regenT', 'rotor' ];
+// sent to the online guest, numbers rounded: the host decides the status even for the guest's own chopper
+const STATUS = [ 'alive', 'hp', 'rockets', 'regenT' ];
+const NET_FIELDS = [ ...STATUS, 'facing', 'fuel', 'rotor' ];
 
 export function makeChopperView( scene, def ) {
   const disc = scene.add.image( ROTOR.x, ROTOR.y, 'rotordisc' );
@@ -46,6 +47,8 @@ export class Chopper {
     b.setBounce( 0, 0 );
     b.setAllowGravity( false );
     this.hit.owner = this;
+    // host: the online guest's chopper, its browser flies it
+    this.isRemote = false;
 
     this.view = makeChopperView( scene, def ).setDepth( 10 );
     this.rotorSound = sfx.rotor();
@@ -87,6 +90,9 @@ export class Chopper {
     // rotor spin, sound volume, sound rate
     this.rotor = [ 0.85, 0.55, 0.85 ];
     this.t = Math.random() * 10;
+    // the hover sway of the view over the body
+    this.bob = 0;
+    this.reportAge = 0;
     this.view.setVisible( true ).setPosition( d.spawnX, SPAWN_Y ).setRotation( 0 );
     this.view.scaleX = d.facing;
     this.setFlash( false );
@@ -121,10 +127,6 @@ export class Chopper {
   }
 
   update( dt, inp, locked ) {
-    const b = this.hit.body;
-    const T = TUNE;
-    const sc = this.scene;
-    this.t += dt;
     this.gunCd -= dt;
     this.rocketCd -= dt;
     this.ramCd -= dt;
@@ -141,6 +143,35 @@ export class Chopper {
       return;
     }
 
+    // host: the online guest flies its chopper itself, here it only follows the reports
+    if ( this.isRemote ) {
+      // reports lost for long (a bad link or a hidden tab): it hovers instead of drifting away
+      this.reportAge += dt;
+      this.reportAge > 0.25 && this.hit.body.stop();
+      this.view.setPosition( this.hit.x, this.hit.y + this.bob );
+      this.spinRotor( dt );
+
+    } else {
+      this.fly( dt, inp, locked );
+    }
+
+    if ( !this.alive ) {
+      return;
+    }
+
+    if ( this.fuel <= 0 ) {
+      this.die( null );
+      return;
+    }
+
+    this.arm( dt, inp, locked );
+  }
+
+  // bumps, thrust, fuel, tilt and rotor: all the online guest runs for its own chopper
+  fly( dt, inp, locked ) {
+    const b = this.hit.body;
+    const T = TUNE;
+    this.t += dt;
     this.checkImpacts();
     if ( !this.alive ) {
       return;
@@ -166,11 +197,8 @@ export class Chopper {
     if ( this.y < CEILING_Y + 30 && b.velocity.y < 0 ) b.velocity.y *= Math.pow( 0.05, dt );
 
     const onPad = grounded && PADS.some(( p ) => this.x > p.x && this.x < p.x + p.w && b.bottom > p.y - 2 );
-    if ( !locked ) this.fuel = Math.min( 1, this.fuel + dt * ( onPad ? 1 / T.fuel.refill : -1 / T.fuel.tank ));
-    if ( this.fuel <= 0 ) {
-      this.die( null );
-      return;
-    }
+    // an empty tank kills on the host, the guest only reports it
+    if ( !locked ) this.fuel = Phaser.Math.Clamp( this.fuel + dt * ( onPad ? 1 / T.fuel.refill : -1 / T.fuel.tank ), 0, 1 );
 
     if ( ix > 0.3 ) {
       this.facing = 1;
@@ -180,8 +208,6 @@ export class Chopper {
     }
 
     this.sx += ( this.facing - this.sx ) * Math.min( 1, 11 * dt );
-    const canFire = !locked && Math.abs( this.sx - this.facing ) < 0.3;
-
     const targetRot = grounded ? 0 : ix * T.tilt;
     this.view.rotation += ( targetRot - this.view.rotation ) * Math.min( 1, 14 * dt );
     this.view.x = this.hit.x;
@@ -190,7 +216,15 @@ export class Chopper {
     const lift = 0.85 + 0.35 * Math.max( 0, -iy ) + 0.12 * Math.abs( ix );
     this.rotor = [ lift, 0.55 + 0.45 * ( lift - 0.85 ), lift ];
     this.spinRotor( dt );
+    this.lastVx = b.velocity.x;
+    this.lastVy = b.velocity.y;
+  }
 
+  // the guns and the smoke, the host runs them for the online guest too
+  arm( dt, inp, locked ) {
+    const T = TUNE;
+    const sc = this.scene;
+    const canFire = !locked && Math.abs( this.sx - this.facing ) < 0.3;
     const gun = !locked && inp.gun;
     if ( gun && !this.prevGun && canFire && this.gunCd <= 0 ) {
       this.gunCd = T.gun.interval;
@@ -222,8 +256,6 @@ export class Chopper {
     }
 
     this.emitSmoke( dt );
-    this.lastVx = b.velocity.x;
-    this.lastVy = b.velocity.y;
   }
 
   spinRotor( dt ) {
@@ -270,9 +302,33 @@ export class Chopper {
     return s;
   }
 
+  // the flight the online guest reports for its own chopper, numbers rounded
+  motion() {
+    const v = this.view;
+    return [ this.x, this.y, this.vx, this.vy, v.y - this.y, v.rotation, v.scaleX, this.facing, this.sx, this.fuel, ...this.rotor ].map( round2 );
+  }
+
+  // host: the guest's chopper is where its browser reports, physics carries it on till the next report
+  setMotion([ x, y, vx, vy, bob, rotation, scaleX, facing, sx, fuel, ...rotor ]) {
+    this.hit.setPosition( x, y );
+    this.hit.body.velocity.set( vx, vy );
+    this.view.setRotation( rotation );
+    this.view.scaleX = scaleX;
+    Object.assign( this, { bob, facing, sx, fuel, rotor, reportAge: 0 });
+  }
+
+  // online guest, its own chopper: the flight is local, the rest comes from the host
+  applyStatus( s ) {
+    STATUS.forEach(( k ) => { this[ k ] = s[ k ]; });
+    this.setFlash( s.isFlashing );
+    this.showMuzzle( s.isMuzzle );
+  }
+
   // online guest: the host simulates, here only the looks are updated
   mirror( s, dt ) {
     NET_FIELDS.forEach(( k ) => { this[ k ] = s[ k ]; });
+    // the body stays where the host puts it
+    this.hit.body.stop();
     this.hit.setPosition( s.x, s.y );
     this.view.setPosition( s.viewX, s.viewY ).setRotation( s.rotation ).setVisible( s.isVisible );
     this.view.scaleX = s.scaleX;
@@ -319,6 +375,12 @@ export class Chopper {
 
     this.lastVx = 0;
     this.lastVy = 0;
+    this.scene.onImpact( this, crash );
+  }
+
+  // the sound, dust and damage of a bump, crash is the speed into the map or 0 for a screen edge
+  bump( crash ) {
+    const T = TUNE;
     sfx.thud( this.pan, crash ? 0.9 : 0.35 );
     this.scene.dust( this.x, this.y + 14, crash ? 10 : 4 );
     if ( crash ) {
