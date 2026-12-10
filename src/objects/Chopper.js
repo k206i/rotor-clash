@@ -127,13 +127,7 @@ export class Chopper {
   }
 
   update( dt, inp, locked ) {
-    this.gunCd -= dt;
-    this.rocketCd -= dt;
-    this.ramCd -= dt;
-    this.flashT -= dt;
-    this.muzzleT -= dt;
-    this.setFlash( this.flashT > 0 );
-
+    this.tick( dt );
     if ( this.wrecked ) {
       return;
     }
@@ -167,7 +161,17 @@ export class Chopper {
     this.arm( dt, inp, locked );
   }
 
-  // bumps, thrust, fuel, tilt and rotor: all the online guest runs for its own chopper
+  // the reloads and the flashes
+  tick( dt ) {
+    this.gunCd -= dt;
+    this.rocketCd -= dt;
+    this.ramCd -= dt;
+    this.flashT -= dt;
+    this.muzzleT -= dt;
+    this.setFlash( this.flashT > 0 );
+  }
+
+  // bumps, thrust, fuel, tilt and rotor, the online guest runs it for its own chopper
   fly( dt, inp, locked ) {
     const b = this.hit.body;
     const T = TUNE;
@@ -220,11 +224,12 @@ export class Chopper {
     this.lastVy = b.velocity.y;
   }
 
-  // the guns and the smoke, the host runs them for the online guest too
+  // the guns, the rocket reload and the smoke
   arm( dt, inp, locked ) {
     const T = TUNE;
     const sc = this.scene;
-    const canFire = !locked && Math.abs( this.sx - this.facing ) < 0.3;
+    // the online guest pulls its own triggers and reports the shots to the host
+    const canFire = !locked && !this.isRemote && Math.abs( this.sx - this.facing ) < 0.3;
     const gun = !locked && inp.gun;
     if ( gun && !this.prevGun && canFire && this.gunCd <= 0 ) {
       this.gunCd = T.gun.interval;
@@ -317,11 +322,10 @@ export class Chopper {
     Object.assign( this, { bob, facing, sx, fuel, rotor, reportAge: 0 });
   }
 
-  // online guest, its own chopper: the flight is local, the rest comes from the host
+  // online guest, its own chopper: the flight and the shots are local, the rest comes from the host
   applyStatus( s ) {
     STATUS.forEach(( k ) => { this[ k ] = s[ k ]; });
     this.setFlash( s.isFlashing );
-    this.showMuzzle( s.isMuzzle );
   }
 
   // online guest: the host simulates, here only the looks are updated

@@ -15,6 +15,8 @@ const isBullet = ( o ) => o.isBullet;
 const isRocket = ( o ) => o.isRocket;
 const isCrate = ( o ) => o.isCrate;
 const isZone = ( o ) => !!o.owner && !o.isBullet && !o.isRocket;
+// the online guest's chopper flies and shoots in the guest's browser
+const IDLE = { x: 0, y: 0, gun: false, rocket: false };
 
 export class GameScene extends Phaser.Scene {
   constructor() {
@@ -38,6 +40,8 @@ export class GameScene extends Phaser.Scene {
     this.burns = [];
     this.pausedAt = 0;
     this.crateId = 0;
+    // even ids for the host's shots, odd for the online guest's
+    this.shotId = this.mode === 'guest' ? -1 : 0;
     this.escAt = -Infinity;
 
     this.terrain = new Terrain( this );
@@ -264,31 +268,140 @@ export class GameScene extends Phaser.Scene {
   }
 
   fireBullet( c ) {
-    const G = TUNE.gun;
     const p = c.localToWorld( MUZZLE.x, MUZZLE.y );
-    const blt = this.bullets.get( p.x, p.y, 'bullet' );
+    // straight ahead, keeping only the chopper's vertical speed
+    this.fire( 'bullet', [ c.id, p.x, p.y, c.facing * TUNE.gun.speed, c.vy ]);
+  }
+
+  fireRocket( c ) {
+    const p = c.localToWorld( LAUNCHER.x, LAUNCHER.y );
+    const a = c.forwardAngle();
+    this.fire( 'rocket', [ c.id, p.x, p.y, a, TUNE.rocket.speed0 + Math.max( 0, c.vx * Math.cos( a ) + c.vy * Math.sin( a )) ]);
+  }
+
+  // the online guest shows its own shot at once and reports it, the host makes the real one
+  fire( kind, args ) {
+    this.shotId += 2;
+    const shot = [ this.shotId, ...args.map( round2 ) ];
+    this.mode === 'guest' && net.send({ t: 'fire', kind, shot });
+    kind === 'bullet' ? this.spawnBullet( ...shot ) : this.spawnRocket( ...shot );
+  }
+
+  // an effect: a real bullet on the host, on the guest a copy that only flies
+  spawnBullet( id, ownerId, x, y, vx, vy ) {
+    // the guest's own shot coming back from the host
+    if ( this.copies?.has( id )) {
+      return;
+    }
+
+    const owner = this.choppers[ ownerId ];
+    sfx.gun( owner.pan );
+    if ( this.mode === 'guest' ) {
+      const img = this.add.image( x, y, 'bullet' ).setFlipX( vx < 0 ).setDepth( 11 ).setBlendMode( 'ADD' );
+      this.copies.set( id, { img, owner: ownerId, x, y, vx, vy, life: TUNE.gun.life });
+      return;
+    }
+
+    const blt = this.bullets.get( x, y, 'bullet' );
     if ( !blt ) {
       return;
     }
 
     blt.isBullet = true;
-    blt.enableBody( true, p.x, p.y, true, true );
+    blt.enableBody( true, x, y, true, true );
     blt.body.setAllowGravity( false );
     blt.body.setSize( 8, 4 );
-    // straight ahead, keeping only the chopper's vertical speed
-    const vx = c.facing * G.speed;
     blt.setFlipX( vx < 0 ).setDepth( 11 ).setBlendMode( 'ADD' );
-    blt.body.setVelocity( vx, c.vy );
-    blt.owner = c;
-    blt.life = G.life;
-    blt.lastX = p.x;
-    blt.lastY = p.y;
-    c.stats.shots++;
-    sfx.gun( c.pan );
+    blt.body.setVelocity( vx, vy );
+    blt.id = id;
+    blt.owner = owner;
+    blt.life = TUNE.gun.life;
+    blt.lastX = x;
+    blt.lastY = y;
+    owner.stats.shots++;
+  }
+
+  // an effect: a real rocket on the host, on the guest a copy that only flies
+  spawnRocket( id, ownerId, x, y, angle, speed ) {
+    if ( this.copies?.has( id )) {
+      return;
+    }
+
+    const owner = this.choppers[ ownerId ];
+    const dir = { x: Math.cos( angle ), y: Math.sin( angle ) };
+    this.fx.smoke.explode( 4, x, y );
+    sfx.rocket( owner.pan );
+    if ( this.mode === 'guest' ) {
+      const img = this.add.image( x, y, 'rocket' ).setRotation( angle ).setDepth( 11 );
+      this.copies.set( id, { img, owner: ownerId, x, y, dir, speed, life: 3 });
+      return;
+    }
+
+    const r = this.rockets.get( x, y, 'rocket' );
+    if ( !r ) {
+      return;
+    }
+
+    r.isRocket = true;
+    r.enableBody( true, x, y, true, true );
+    r.body.setAllowGravity( false );
+    r.body.setSize( 10, 8 );
+    r.setRotation( angle ).setDepth( 11 );
+    r.dir = dir;
+    r.speed = speed;
+    r.body.setVelocity( dir.x * speed, dir.y * speed );
+    r.id = id;
+    r.owner = owner;
+    r.life = 3;
+    r.lastX = x;
+    r.lastY = y;
+    owner.stats.rockets++;
+  }
+
+  // an effect: a bullet or rocket is gone, the guest drops its copy
+  endShot( id ) {
+    this.copies?.get( id )?.img.destroy();
+    this.copies?.delete( id );
+  }
+
+  // guest: copies fly by the host's rules and vanish against the map or a chopper,
+  // the host sends what they hit, a shot it never answers is dropped a second after its life
+  updateCopies( dt ) {
+    const R = TUNE.rocket;
+    for ( const [ id, s ] of this.copies ) {
+      s.life -= dt;
+      if ( s.life < -1 ) {
+        this.endShot( id );
+        continue;
+      }
+
+      if ( !s.img.visible ) {
+        continue;
+      }
+
+      if ( s.dir ) {
+        s.speed = Math.min( R.speedMax, s.speed + R.accel * dt );
+        s.vx = s.dir.x * s.speed;
+        s.vy = s.dir.y * s.speed;
+        this.rocketTrail( s.x, s.y, s.dir.x, s.dir.y );
+      }
+
+      const x = s.x + s.vx * dt;
+      const y = s.y + s.vy * dt;
+      const isStopped = s.life <= 0
+        || !!this.terrain.hitAlong( s.x, s.y, x, y )
+        || this.trees.hitAlong( s.x, s.y, x, y ) >= 0
+        || FIXED.some(( r ) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h )
+        || this.choppers.some(( c ) => c.id !== s.owner && c.alive && c.hit.getBounds().contains( x, y ));
+      s.x = x;
+      s.y = y;
+      s.img.setPosition( x, y ).setVisible( !isStopped );
+    }
   }
 
   killBullet( blt ) {
     blt.disableBody( true, true );
+    this.endShot( blt.id );
   }
 
   onBulletHit( blt, target ) {
@@ -313,32 +426,6 @@ export class GameScene extends Phaser.Scene {
     this.killBullet( blt );
   }
 
-  fireRocket( c ) {
-    const R = TUNE.rocket;
-    const p = c.localToWorld( LAUNCHER.x, LAUNCHER.y );
-    const a = c.forwardAngle();
-    const r = this.rockets.get( p.x, p.y, 'rocket' );
-    if ( !r ) {
-      return;
-    }
-
-    r.isRocket = true;
-    r.enableBody( true, p.x, p.y, true, true );
-    r.body.setAllowGravity( false );
-    r.body.setSize( 10, 8 );
-    r.setRotation( a ).setDepth( 11 );
-    r.dir = { x: Math.cos( a ), y: Math.sin( a ) };
-    r.speed = R.speed0 + Math.max( 0, c.vx * r.dir.x + c.vy * r.dir.y );
-    r.body.setVelocity( r.dir.x * r.speed, r.dir.y * r.speed );
-    r.owner = c;
-    r.life = 3;
-    r.lastX = p.x;
-    r.lastY = p.y;
-    c.stats.rockets++;
-    this.fx.smoke.explode( 4, p.x, p.y );
-    sfx.rocket( c.pan );
-  }
-
   explodeRocket( r, direct ) {
     if ( !r.active ) {
       return;
@@ -346,6 +433,7 @@ export class GameScene extends Phaser.Scene {
 
     const { x, y, owner } = r;
     r.disableBody( true, true );
+    this.endShot( r.id );
     const R = TUNE.rocket;
     let hit = false;
     if ( direct ) {
@@ -778,7 +866,7 @@ export class GameScene extends Phaser.Scene {
       inB = this.bot.think( dt );
 
     } else {
-      inB = this.mode === 'host' ? this.remoteInput() : playerInput( 1 );
+      inB = this.mode === 'host' ? IDLE : playerInput( 1 );
     }
 
     a.update( dt, inA, locked );
@@ -836,6 +924,7 @@ export class GameScene extends Phaser.Scene {
 
       } else if ( r.life <= 0 || r.x < -60 || r.x > W + 60 || r.y < -60 ) {
         r.disableBody( true, true );
+        this.endShot( r.id );
       }
     }
 
@@ -893,7 +982,7 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: ch, alpha: 0, x: ch.x + 30, y: ch.y + 12, angle: 70, duration: 700, onComplete: () => ch.destroy() });
   }
 
-  // online: the guest flies its own chopper and sends the flight and the triggers,
+  // online: the guest flies its own chopper and reports the flight and the shots,
   // the host simulates and judges the rest and the guest draws what it reports
   setupNet() {
     this.toast( this.mode === 'host' ? 'Ваш вертолёт оранжевый, слева' : 'Ваш вертолёт мятный, справа' );
@@ -901,17 +990,14 @@ export class GameScene extends Phaser.Scene {
     net.onClose = () => this.onNetClosed();
     this.sentAt = 0;
     if ( this.mode === 'host' ) {
-      this.remoteQueue = [];
-      this.remoteIn = { gun: false, rocket: false };
       this.outbox = [];
       this.choppers[ 1 ].isRemote = true;
       this.unwrapEffects = this.recordEffects();
 
     } else {
       this.snap = null;
-      this.sentInput = '';
-      this.ghostBullets = [];
-      this.ghostRockets = [];
+      // id: the guest's copy of a bullet or rocket
+      this.copies = new Map();
       this.guestCrates = new Map();
     }
 
@@ -924,7 +1010,7 @@ export class GameScene extends Phaser.Scene {
   // [ key, object, methods ]: effects the guest replays with the same arguments
   effectTargets() {
     return [
-      [ 'scene', this, [ 'boom', 'flashBanner', 'floatText', 'addBurnSpot', 'showScore', 'sayTaunt', 'digTerrain', 'settleTerrain', 'restoreTerrain', 'fellTree', 'treeLanded', 'shove' ]],
+      [ 'scene', this, [ 'boom', 'flashBanner', 'floatText', 'addBurnSpot', 'showScore', 'sayTaunt', 'digTerrain', 'settleTerrain', 'restoreTerrain', 'fellTree', 'treeLanded', 'shove', 'spawnBullet', 'spawnRocket', 'endShot' ]],
       [ 'camera', this.cameras.main, [ 'shake' ]],
       [ 'sfx', sfx, [ 'gun', 'hit', 'rocket', 'thud', 'explosion', 'pickup', 'beep' ]],
       ...Object.entries( this.fx ).map(([ key, emitter ]) => [ key, emitter, [ 'explode' ]]),
@@ -970,8 +1056,8 @@ export class GameScene extends Phaser.Scene {
 
   onNet( m ) {
     const guest = this.choppers[ 1 ];
-    if ( m.t === 'in' ) {
-      this.remoteQueue.push( m );
+    if ( m.t === 'fire' ) {
+      this.onGuestShot( m );
 
     } else if ( m.t === 'fly' ) {
       // a report from the last round would pull the chopper off its start
@@ -992,6 +1078,7 @@ export class GameScene extends Phaser.Scene {
         this.round = m.round;
         this.showRound();
         this.choppers[ this.me ].reset();
+        [ ...this.copies.keys() ].forEach(( id ) => this.endShot( id ));
       }
 
     } else if ( m.t === 'fx' ) {
@@ -1009,6 +1096,32 @@ export class GameScene extends Phaser.Scene {
 
     } else if ( m.t === 'restart' ) {
       this.scene.restart({ mode: this.mode, wins: this.winsNeeded });
+    }
+  }
+
+  // host: the guest has already shown its shot, a refused one is called off so its copy vanishes
+  onGuestShot({ kind, shot }) {
+    const guest = this.choppers[ 1 ];
+    const isValid = ( kind === 'bullet' || kind === 'rocket' )
+      && Array.isArray( shot ) && shot.length === 6 && shot.every( Number.isFinite )
+      && shot[ 0 ] % 2 === 1 && shot[ 1 ] === guest.id;
+    if ( !isValid ) {
+      return;
+    }
+
+    const isRocket = kind === 'rocket';
+    if ( !guest.alive || this.state !== 'fight' || ( isRocket && guest.rockets <= 0 )) {
+      this.endShot( shot[ 0 ]);
+      return;
+    }
+
+    if ( isRocket ) {
+      guest.rockets--;
+      this.spawnRocket( ...shot );
+
+    } else {
+      guest.muzzleT = 0.045;
+      this.spawnBullet( ...shot );
     }
   }
 
@@ -1047,15 +1160,6 @@ export class GameScene extends Phaser.Scene {
     this.scene.start( 'Menu' );
   }
 
-  // one remote state per frame, so a tap shorter than a frame still fires
-  remoteInput() {
-    const q = this.remoteQueue;
-    // a backlog would only add delay
-    while ( q.length > 3 ) q.shift();
-    if ( q.length ) this.remoteIn = q.shift();
-    return this.remoteIn;
-  }
-
   sendSnapshot( time ) {
     // about 70 a second at most, also on fast monitors
     if ( time - this.sentAt < 12 ) {
@@ -1078,8 +1182,6 @@ export class GameScene extends Phaser.Scene {
     net.sendState({
       t: 'snap',
       choppers: this.choppers.map(( c ) => c.netState()),
-      bullets: list( this.bullets, ( o ) => [ round2( o.x ), round2( o.y ), o.flipX ]),
-      rockets: list( this.rockets, ( o ) => [ round2( o.x ), round2( o.y ), round2( o.rotation ) ]),
       crates: list( this.crates, ( o ) => [ o.id, round2( o.x ), round2( o.y ), o.kind, round2( o.alpha ), o.chute ? round2( o.chute.rotation ) : null ]),
       round: this.round,
       isLocked: this.state !== 'fight',
@@ -1087,13 +1189,6 @@ export class GameScene extends Phaser.Scene {
   }
 
   updateGuest( dt, inp, time ) {
-    // the flight is local, only the triggers go to the host
-    const key = `${ inp.gun },${ inp.rocket }`;
-    if ( key !== this.sentInput ) {
-      this.sentInput = key;
-      net.send({ t: 'in', gun: inp.gun, rocket: inp.rocket });
-    }
-
     const m = this.snap;
     if ( !m ) {
       return;
@@ -1103,9 +1198,10 @@ export class GameScene extends Phaser.Scene {
     this.choppers.forEach(( c, i ) => {
       const s = m.choppers[ i ];
       if ( i === this.me && s.alive ) {
+        c.tick( dt );
         c.applyStatus( s );
         c.fly( dt, inp, m.isLocked );
-        c.emitSmoke( dt );
+        c.arm( dt, inp, m.isLocked );
 
       } else {
         c.mirror( s, dt );
@@ -1118,23 +1214,8 @@ export class GameScene extends Phaser.Scene {
       net.sendState({ t: 'fly', round: this.round, motion: mine.motion() });
     }
 
-    this.syncGhosts( this.ghostBullets, m.bullets, 'bullet', ( g, [ x, y, isFlipped ]) => {
-      g.setPosition( x, y ).setFlipX( isFlipped ).setBlendMode( 'ADD' );
-    });
-    this.syncGhosts( this.ghostRockets, m.rockets, 'rocket', ( g, [ x, y, rot ]) => {
-      g.setPosition( x, y ).setRotation( rot );
-      this.rocketTrail( x, y, Math.cos( rot ), Math.sin( rot ));
-    });
+    this.updateCopies( dt );
     this.syncCrates( m.crates );
-  }
-
-  // guest: one reusable image per bullet or rocket the host reports
-  syncGhosts( pool, list, key, apply ) {
-    list.forEach(( item, i ) => {
-      pool[ i ] ??= this.add.image( 0, 0, key ).setDepth( 11 );
-      apply( pool[ i ].setVisible( true ), item );
-    });
-    pool.slice( list.length ).forEach(( g ) => g.setVisible( false ));
   }
 
   // guest: crates keep the host's id, so each parachute drops or fades with its own crate
