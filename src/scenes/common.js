@@ -1,5 +1,10 @@
+import Phaser from 'phaser';
 import { W, H, ZOOM, GROUND_Y, PADS, STAMPS } from '../config.js';
 import { Trees } from '../objects/Trees.js';
+
+// canvas px: behind the mountains, the bend of the arc, where the sun stops
+const SUN_PATH = [[ 1187, 1000 ], [ 1187, 400 ], [ 762, 310 ]];
+const SUNRISE_MS = 180000;
 
 // key and left edge in world px, kept even so the art starts on a whole canvas pixel
 const DECOR = [
@@ -31,27 +36,41 @@ export function text( scene, x, y, str, size, opts = {}) {
   return t;
 }
 
-// the art is drawn in canvas px: shown at 1 / ZOOM it lands on the screen pixel to pixel
+// the art is drawn in canvas px: shown at 1 / ZOOM it lands on the screen pixel to pixel,
+// an art with an animation of the same name plays it
 function art( scene, key, x, y, depth ) {
-  return scene.add.image( x / ZOOM, y / ZOOM, key ).setOrigin( 0 ).setScale( 1 / ZOOM ).setDepth( depth );
+  const obj = scene.anims.exists( key ) ? scene.add.sprite( x / ZOOM, y / ZOOM, key ).play( key ) : scene.add.image( x / ZOOM, y / ZOOM, key );
+  return obj.setOrigin( 0 ).setScale( 1 / ZOOM ).setDepth( depth );
 }
 
 // returns a function that animates the clouds, isStatic: false when the battle draws the map as breakable terrain
 export function addBackdrop( scene, isStatic = true ) {
   const ground = GROUND_Y * ZOOM;
   scene.add.image( 0, 0, 'sky' ).setOrigin( 0 ).setDisplaySize( W, H ).setDepth( 0 );
-  art( scene, 'sun', 1609, 860, 0 ).setOrigin( 0.5 );
+  const day = scene.add.image( 0, 0, 'sky-day' ).setOrigin( 0 ).setDisplaySize( W, H ).setDepth( 0 ).setAlpha( 0 );
+  const sun = art( scene, 'sun', ...SUN_PATH[ 0 ], 0 ).setOrigin( 0.5 );
+  // the sun rises along the arc and the sky turns lighter
+  scene.tweens.addCounter({
+    duration: SUNRISE_MS,
+    ease: 'Sine.inOut',
+    onUpdate: ( tw ) => {
+      const t = tw.getValue();
+      const at = ( i ) => Phaser.Math.Interpolation.QuadraticBezier( t, ...SUN_PATH.map(( p ) => p[ i ])) / ZOOM;
+      sun.setPosition( at( 0 ), at( 1 ));
+      day.setAlpha( t );
+    },
+  });
   // the mountains span the screen width, the ground hides their foot
   const mountains = scene.add.image( 0, H, 'background' ).setOrigin( 0, 1 ).setDepth( 2 );
   mountains.setScale( W / mountains.width );
   // the grass line is 32 px below the top of the ground art, the grass hides the foot of the rock behind
   art( scene, 'ground', 0, ground - 32, 3 );
   // the deck is 15 px below the top of the pad art, the lamps stick up
-  PADS.forEach(( p ) => art( scene, 'pad', p.x * ZOOM, p.y * ZOOM - 15, 3 ));
+  PADS.forEach(( p ) => art( scene, 'pad', p.x * ZOOM, p.y * ZOOM - 15, 2.5 ));
   // the pole stands 21 px from the left edge of the windsock art
-  art( scene, 'windsock', 206 * ZOOM - 21, ground + 4, 3 ).setOrigin( 0, 1 );
-  art( scene, 'windsock', 1074 * ZOOM - 86, ground + 4, 3 ).setOrigin( 0, 1 ).setFlipX( true );
-  DECOR.forEach(([ key, x ]) => art( scene, key, x * ZOOM, ground + 4, 3 ).setOrigin( 0, 1 ));
+  art( scene, 'windsock', 206 * ZOOM - 21, ground + 4, 2.5 ).setOrigin( 0, 1 );
+  art( scene, 'windsock', 1074 * ZOOM - 86, ground + 4, 2.5 ).setOrigin( 0, 1 ).setFlipX( true );
+  DECOR.forEach(([ key, x ]) => art( scene, key, x * ZOOM, ground + 4, 2.5 ).setOrigin( 0, 1 ));
 
   const clouds = [];
   const rows = [[ 110, 0.95 ], [ 190, 0.8 ], [ 260, 0.7 ], [ 150, 0.6 ], [ 300, 0.85 ]];

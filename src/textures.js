@@ -150,22 +150,26 @@ function drawTailRotor( ctx, w ) {
   ctx.beginPath(); ctx.arc( c, c, 2.2, 0, Math.PI * 2 ); ctx.fill();
 }
 
-// the sky top down, stops as shares of the screen height
-function drawSky( ctx, w, h ) {
+// the sky top down at dawn and by day, stops as shares of the screen height
+const DAWN = [[ 0, '#002b80' ], [ 0.43, '#0064e2' ], [ 0.56, '#0779f8' ], [ 0.65, '#1d88fb' ], [ 0.74, '#519dfa' ],
+  [ 0.81, '#96b3f8' ], [ 0.85, '#b5bef6' ], [ 0.89, '#e4cdee' ]];
+const DAY = [[ 0, '#1a5fd0' ], [ 0.43, '#3d8ef0' ], [ 0.56, '#4f9cf6' ], [ 0.65, '#63aaf8' ], [ 0.74, '#82bcfa' ],
+  [ 0.81, '#a3cffb' ], [ 0.85, '#bcdcfc' ], [ 0.89, '#d6ebfd' ]];
+
+function drawSky( ctx, w, h, stops ) {
   const g = ctx.createLinearGradient( 0, 0, 0, h );
-  [[ 0, '#002b80' ], [ 0.43, '#0064e2' ], [ 0.56, '#0779f8' ], [ 0.65, '#1d88fb' ], [ 0.74, '#519dfa' ],
-    [ 0.81, '#96b3f8' ], [ 0.85, '#b5bef6' ], [ 0.89, '#e4cdee' ]].forEach(([ t, c ]) => g.addColorStop( t, c ));
+  stops.forEach(([ t, c ]) => g.addColorStop( t, c ));
   ctx.fillStyle = g;
   ctx.fillRect( 0, 0, w, h );
 }
 
-// the setting sun in canvas px: a pale disc in a warm glow
+// the rising sun in canvas px: a pale disc in a warm glow
 function drawSun( ctx, w ) {
   const c = w / 2;
   ctx.fillStyle = radial( ctx, c, c, c, [[ 0.24, 'rgba(255,205,150,0.9)' ], [ 0.4, 'rgba(255,190,170,0.5)' ], [ 0.65, 'rgba(255,190,205,0.2)' ], [ 1, 'rgba(255,190,220,0)' ]]);
   ctx.fillRect( 0, 0, w, w );
   ctx.fillStyle = '#fdf9c4';
-  ctx.beginPath(); ctx.arc( c, c, 48, 0, Math.PI * 2 ); ctx.fill();
+  ctx.beginPath(); ctx.arc( c, c, 58, 0, Math.PI * 2 ); ctx.fill();
 }
 
 export function makeTextures( scene ) {
@@ -173,7 +177,8 @@ export function makeTextures( scene ) {
   make( scene, 'rotordisc', 150, 10, drawRotorDisc );
   make( scene, 'blade', 132, 5, drawBlade );
   make( scene, 'tailrotor', 24, 24, ( ctx, w ) => drawTailRotor( ctx, w ));
-  make( scene, 'sky', 1, H * ZOOM, drawSky );
+  make( scene, 'sky', 1, H * ZOOM, ( ctx, w, h ) => drawSky( ctx, w, h, DAWN ));
+  make( scene, 'sky-day', 1, H * ZOOM, ( ctx, w, h ) => drawSky( ctx, w, h, DAY ));
   make( scene, 'sun', 400, 400, drawSun );
   make( scene, 'chip', 2, 2, ( ctx ) => {
     ctx.fillStyle = '#fff';
