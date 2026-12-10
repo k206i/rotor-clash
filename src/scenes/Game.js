@@ -894,6 +894,11 @@ export class GameScene extends Phaser.Scene {
       this.ghostRockets = [];
       this.guestCrates = new Map();
     }
+
+    // a debug line: ping, route and for the guest the snapshots a second
+    this.linkText = text( this, W - 10, H - 8, '', 13, { origin: [ 1, 1 ], depth: 101, color: '#d8d0e4' });
+    this.snapCount = 0;
+    this.time.addEvent({ delay: 1000, loop: true, callback: () => this.showLink() });
   }
 
   // [ key, object, methods ]: effects the guest replays with the same arguments
@@ -953,6 +958,7 @@ export class GameScene extends Phaser.Scene {
 
     } else if ( m.t === 'snap' ) {
       this.snap = m;
+      this.snapCount++;
       if ( m.round !== this.round ) {
         this.round = m.round;
         this.showRound();
@@ -974,6 +980,18 @@ export class GameScene extends Phaser.Scene {
     } else if ( m.t === 'restart' ) {
       this.scene.restart({ mode: this.mode, wins: this.winsNeeded });
     }
+  }
+
+  async showLink() {
+    const info = await net.linkInfo();
+    // the scene may be gone by the time the stats arrive
+    if ( !info || !this.linkText.active ) {
+      return;
+    }
+
+    const snaps = this.mode === 'guest' ? ` · снимки ${ this.snapCount }/с` : '';
+    this.snapCount = 0;
+    this.linkText.setText( `пинг ${ info.ping } мс · ${ info.isRelay ? 'через сервер' : 'напрямую' }${ snaps }` );
   }
 
   onNetClosed() {

@@ -1,6 +1,6 @@
 {
   "name": "rotor-clash",
-  "version": "v0.1.2",
+  "version": "v0.1.3",
   "private": true,
   "type": "module",
   "description": "Дуэль вертолётов для двух игроков на Phaser 4",

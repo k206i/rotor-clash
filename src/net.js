@@ -105,6 +105,27 @@ export const net = {
     return ( ch?.bufferedAmount ?? 0 ) > BUSY_BYTES;
   },
 
+  // ping in ms and whether the link goes through a relay server, null until the link is up
+  async linkInfo() {
+    const pc = conn?.peerConnection;
+    if ( !pc ) {
+      return null;
+    }
+
+    const stats = await pc.getStats();
+    const all = [ ...stats.values() ];
+    const id = all.find(( s ) => s.type === 'transport' )?.selectedCandidatePairId;
+    // Firefox marks the pair itself instead
+    const pair = stats.get( id ) ?? all.find(( s ) => s.type === 'candidate-pair' && s.selected );
+    if ( !pair ) {
+      return null;
+    }
+
+    const isRelay = [ pair.localCandidateId, pair.remoteCandidateId ].some(( c ) => stats.get( c )?.candidateType === 'relay' );
+    const rtt = pair.currentRoundTripTime;
+    return { ping: rtt == null ? '?' : Math.round( rtt * 1000 ), isRelay };
+  },
+
   close() {
     session++;
     const p = peer;
