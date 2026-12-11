@@ -382,16 +382,22 @@ export class Chopper {
     this.scene.onImpact( this, crash );
   }
 
-  // the sound, dust and damage of a bump, crash is the speed into the map or 0 for a screen edge
+  // the damage of a bump, crash is the speed into the map or 0 for a screen edge
   bump( crash ) {
     const T = TUNE;
-    sfx.thud( this.pan, crash ? 0.9 : 0.35 );
-    this.scene.dust( this.x, this.y + 14, crash ? 10 : 4 );
     if ( crash ) {
       // linear: harmless at crashSpeed, fatal at full speed
       this.damage( T.hp * ( crash - T.crashSpeed ) / ( T.maxV - T.crashSpeed ), null, 'crash' );
-      this.scene.cameras.main.shake( 120, 0.004 );
     }
+
+    this.scene.bumped( this.id, crash );
+  }
+
+  // the sound, dust and shake of a bump
+  bumpFx( crash ) {
+    sfx.thud( this.pan, crash ? 0.9 : 0.35 );
+    this.scene.dust( this.x, this.y + 14, crash ? 10 : 4 );
+    crash && this.scene.cameras.main.shake( 120, 0.004 );
   }
 
   damage( amount, from ) {

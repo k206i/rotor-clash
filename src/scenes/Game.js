@@ -83,7 +83,8 @@ export class GameScene extends Phaser.Scene {
       this.onBulletHit( blt, z.owner );
     }, ( a, b ) => {
       const [ blt, z ] = pick( a, b, isBullet );
-      return blt.active && blt.owner !== z.owner && z.owner.alive;
+      // the online guest judges its own shots, it sees the target they hit
+      return blt.active && blt.owner !== z.owner && z.owner.alive && !blt.owner.isRemote;
     });
     this.physics.add.overlap( this.bullets, this.solids, ( a, b ) => this.onBulletWall( pick( a, b, isBullet )[ 0 ]));
     this.physics.add.overlap( this.rockets, zones, ( a, b ) => {
@@ -91,7 +92,7 @@ export class GameScene extends Phaser.Scene {
       this.explodeRocket( r, z.owner );
     }, ( a, b ) => {
       const [ r, z ] = pick( a, b, isRocket );
-      return r.active && r.owner !== z.owner && z.owner.alive;
+      return r.active && r.owner !== z.owner && z.owner.alive && !r.owner.isRemote;
     });
     this.physics.add.overlap( this.rockets, this.solids, ( a, b ) => this.explodeRocket( pick( a, b, isRocket )[ 0 ], null ));
     this.physics.add.collider( this.crates, this.solids );
@@ -198,14 +199,22 @@ export class GameScene extends Phaser.Scene {
     this.fx.dust.explode( count, x, y );
   }
 
-  // the host plays and judges the online guest's bumps too
+  // the online guest shows its own bump at once, the host judges the damage
   onImpact( c, crash ) {
     if ( this.mode === 'guest' ) {
+      c.bumpFx( crash );
       net.send({ t: 'impact', crash });
       return;
     }
 
     c.bump( crash );
+  }
+
+  // an effect: the online guest has shown its own bump already
+  bumped( id, crash ) {
+    if ( this.mode !== 'guest' || id !== this.me ) {
+      this.choppers[ id ].bumpFx( crash );
+    }
   }
 
   // an effect: a blast or a ram pushes a chopper, the online guest pushes its own one itself
@@ -364,8 +373,23 @@ export class GameScene extends Phaser.Scene {
     this.copies?.delete( id );
   }
 
+  // an effect: where a shot hits, the online guest has shown its own hits on the opponent already
+  shotHit( id, x, y, isRocket ) {
+    if ( this.copies?.get( id )?.isHit ) {
+      return;
+    }
+
+    if ( isRocket ) {
+      this.boom( x, y, 0.75 );
+
+    } else {
+      this.fx.sparks.explode( 6, x, y );
+      sfx.hit(( x / W ) * 1.6 - 0.8 );
+    }
+  }
+
   // guest: copies fly by the host's rules and vanish against the map or a chopper,
-  // the host sends what they hit, a shot it never answers is dropped a second after its life
+  // the guest's own shots hit the opponent here, a shot the host never answers is dropped a second after its life
   updateCopies( dt ) {
     const R = TUNE.rocket;
     for ( const [ id, s ] of this.copies ) {
@@ -388,14 +412,20 @@ export class GameScene extends Phaser.Scene {
 
       const x = s.x + s.vx * dt;
       const y = s.y + s.vy * dt;
-      const isStopped = s.life <= 0
+      const isGone = s.life <= 0
         || !!this.terrain.hitAlong( s.x, s.y, x, y )
         || this.trees.hitAlong( s.x, s.y, x, y ) >= 0
-        || FIXED.some(( r ) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h )
-        || this.choppers.some(( c ) => c.id !== s.owner && c.alive && c.hit.getBounds().contains( x, y ));
+        || FIXED.some(( r ) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h );
+      const target = isGone ? null : this.choppers.find(( c ) => c.id !== s.owner && c.alive && c.hit.getBounds().contains( x, y ));
+      if ( target && s.owner === this.me ) {
+        this.shotHit( id, x, y, !!s.dir );
+        s.isHit = true;
+        net.send({ t: 'hit', id });
+      }
+
       s.x = x;
       s.y = y;
-      s.img.setPosition( x, y ).setVisible( !isStopped );
+      s.img.setPosition( x, y ).setVisible( !isGone && !target );
     }
   }
 
@@ -409,11 +439,11 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    // before killBullet: the guest still has the copy and knows if it showed the hit
+    this.shotHit( blt.id, blt.x, blt.y, false );
     this.killBullet( blt );
     target.damage( TUNE.gun.damage, blt.owner );
     blt.owner.stats.hits++;
-    this.fx.sparks.explode( 6, blt.x, blt.y );
-    sfx.hit( target.pan );
   }
 
   onBulletWall( blt ) {
@@ -433,6 +463,7 @@ export class GameScene extends Phaser.Scene {
 
     const { x, y, owner } = r;
     r.disableBody( true, true );
+    this.shotHit( r.id, x, y, true );
     this.endShot( r.id );
     const R = TUNE.rocket;
     let hit = false;
@@ -464,7 +495,6 @@ export class GameScene extends Phaser.Scene {
     }
 
     if ( hit ) owner.stats.rocketHits++;
-    this.boom( x, y, 0.75 );
     this.digTerrain( x, y, TUNE.rock.rocket );
     this.digTerrain( x + r.dir.x * TUNE.rock.pierce, y + r.dir.y * TUNE.rock.pierce, TUNE.rock.rocket );
     this.trees.near( x, y, R.splash * 0.6 ).forEach(( i ) => this.fellTree( i, Math.sign( this.trees.list[ i ].x - x ) || 1 ));
@@ -1010,7 +1040,7 @@ export class GameScene extends Phaser.Scene {
   // [ key, object, methods ]: effects the guest replays with the same arguments
   effectTargets() {
     return [
-      [ 'scene', this, [ 'boom', 'flashBanner', 'floatText', 'addBurnSpot', 'showScore', 'sayTaunt', 'digTerrain', 'settleTerrain', 'restoreTerrain', 'fellTree', 'treeLanded', 'shove', 'spawnBullet', 'spawnRocket', 'endShot' ]],
+      [ 'scene', this, [ 'boom', 'flashBanner', 'floatText', 'addBurnSpot', 'showScore', 'sayTaunt', 'digTerrain', 'settleTerrain', 'restoreTerrain', 'fellTree', 'treeLanded', 'shove', 'spawnBullet', 'spawnRocket', 'endShot', 'bumped', 'shotHit' ]],
       [ 'camera', this.cameras.main, [ 'shake' ]],
       [ 'sfx', sfx, [ 'gun', 'hit', 'rocket', 'thud', 'explosion', 'pickup', 'beep' ]],
       ...Object.entries( this.fx ).map(([ key, emitter ]) => [ key, emitter, [ 'explode' ]]),
@@ -1063,6 +1093,9 @@ export class GameScene extends Phaser.Scene {
       // a report from the last round would pull the chopper off its start
       const isValid = m.round === this.round && Array.isArray( m.motion ) && m.motion.length === 13 && m.motion.every( Number.isFinite );
       isValid && guest.alive && guest.setMotion( m.motion );
+
+    } else if ( m.t === 'hit' ) {
+      this.onGuestHit( m.id );
 
     } else if ( m.t === 'impact' ) {
       Number.isFinite( m.crash ) && guest.alive && guest.bump( Math.min( Math.max( m.crash, 0 ), TUNE.maxV ));
@@ -1123,6 +1156,18 @@ export class GameScene extends Phaser.Scene {
       guest.muzzleT = 0.045;
       this.spawnBullet( ...shot );
     }
+  }
+
+  // host: the guest saw its shot hit the host chopper, it takes the hit where the shot is now
+  onGuestHit( id ) {
+    const target = this.choppers[ 0 ];
+    const shot = [ ...this.bullets.getChildren(), ...this.rockets.getChildren() ].find(( o ) => o.active && o.id === id && o.owner.isRemote );
+    // far from the target: a stale or false report
+    if ( !shot || !target.alive || Phaser.Math.Distance.Between( shot.x, shot.y, target.x, target.y ) > 150 ) {
+      return;
+    }
+
+    shot.isBullet ? this.onBulletHit( shot, target ) : this.explodeRocket( shot, target );
   }
 
   async showLink() {
